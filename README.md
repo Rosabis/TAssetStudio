@@ -12,7 +12,10 @@
 
 - **Options → 简体中文 / Chinese**：切换菜单、资源列表和设置窗口的主要标签。将文件、文件夹作为参数传给 TAssetStudioGUI.exe 可直接打开。**Tools → Open preview window** 单独显示当前图片、文本、字体、可转 WAV 的音频或网格。
 - 资源列表选择 Include 模式后，可输入 `query:type=Texture2D;width=2048;format=ASTC;-name=icon`。字段有 name、type、source、container、format、id、width、height、minsize、maxsize。用 `text:`、`regex:` 或 `-regex:` 切换字面、正则、排除查询。没有前缀时沿用 Mod 的搜索方式。
-- 加载前在 **Options → Game profile** 选对象布局。Normal 使用上游解析；CODM 补充纹理流字段和渲染器字段，DBLegends 补充 Unity 6 渲染器布局；ExAstris 补充采样器、网格及部分定长压缩动画，ShiningNikki 补充变形数据。ArknightsEndfield 补充渲染器、碰撞网格字段和部分定长动画，LoveAndDeepspace 支持紧凑变形顶点及无外部压缩轨道的动画布局。专用压缩轨道不能解码时保留原始动画对象。以上不是完整游戏格式支持。原始类型树可用并启用时优先使用。没有移植整个旧项目的专用文件加载器或内置密钥。
+- 加载前在 **Options → Game profile** 选对象布局。Normal 使用上游解析；CODM 补充纹理流字段和渲染器字段，DBLegends 补充 Unity 6 渲染器布局；ExAstris 补充采样器、网格及部分定长压缩动画，ShiningNikki 补充变形数据。ArknightsEndfield 补充渲染器、碰撞网格字段和部分定长动画，LoveAndDeepspace 支持紧凑变形顶点、外部 ACL 轨道容器读取及无外部压缩轨道的动画布局。GenshinImpact/HonkaiImpact3/ZenlessZoneZero/HonkaiStarRail/HonorOfKings 补充对应的 Mesh、Renderer 与 Texture2D 专用字段（按类型树哈希或配置选择）。专用压缩轨道不能解码时保留原始动画对象。原始类型树可用并启用时优先使用。
+- IndexObject（ClassID 1210）会解析资源名到对象的映射，并用于恢复 Container；GUI、CLI 和索引都能导出它。
+- 大型目录索引使用每个工作线程独立的解析器并行扫描，按文件顺序合并结果，避免共享缓冲区竞争；可用中止按钮终止。
+- CABMap `.bin` 保存每个 CAB 在物理包中的偏移；加载时同一文件的多个 CAB 会按偏移分别读取，而不是重复读取整包。
 - **Model**：勾选场景根节点后导出静态 OBJ、MTL 和纹理；需要动画仍用 FBX。**Repair skin bind poses** 默认关闭，开启后重新转换模型。模型预览用 Ctrl+S 切换材质、顶点色和素色，Ctrl+W 切换线框，Ctrl+N 切换法线。
 - **Export to Blender** 需要在 Blender 5.3+ 安装随包提供的 `GUI/Resources/assetstudio_bridge.zip`，保持对象模式。该扩展含独立许可，材质匹配以 Rust 游戏为主。两端可通过 ASSETSTUDIO_BLENDER_BRIDGE 指定共享目录。
 - **Export**：结构化 JSON / XML 导出会创建独立目录、对象子目录和含源路径与输出状态的清单。明日方舟 Spine、立绘与场景光照贴图依赖已加载的脚本字段、类型树和关联纹理。PrefabInstance、Tilemap、Grid、VisualEffect、VFXManager、VisualEffectAsset 优先按类型树导出，否则尝试紧凑布局；无法识别时保留原始对象。
@@ -65,6 +68,13 @@ TAssetStudioCLI.exe input -o output -t TextAsset,Mesh --asset-map maps/demo.map 
 ## Game specific modifications
 
 - [ArknightsStudio](https://github.com/aelurum/AssetStudio/tree/ArknightsStudio)
+
+## Decryptors and proprietary loaders
+
+- Ported from the legacy tStudio project: the full game registry (`GameManager`/`GameType`, including built-in key constants), Mhy/Blk/Mr0k/Blb/FBAU/block loaders, ImportHelper decrypt methods, and BundleFile block crypto hooks (mr0k, NetEase, FairGuard, OPFP, UnityCN).
+- CLI `--game` accepts either a layout profile name (for example `GenshinImpact`) or a decryptor game name (for example `GI`, `GI_Pack`, `GI_CB2`, `BH3Pre`, `ZZZ_CB2`, `SR_CB2`, `UnityCN`). A layout profile also selects its matching decryptor; a decryptor name alone keeps the Normal layout. For UnityCN games, `--key-index` selects a key from `Keys.json`.
+- Built-in keys are embedded for compatibility with the legacy project. Their distribution and use may be restricted; verify you have the right to process the files you load.
+- These paths are validated only by the generated managed samples. No real game archives were available, so actual decryption of any specific game is unverified. The external ACL compressed animation tracks are read as a container but are not decoded.
 
 ## AssetStudio Features
 

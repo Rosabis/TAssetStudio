@@ -6,6 +6,14 @@ namespace AssetStudio
 {
     public sealed class Texture2D : Texture
     {
+        private static readonly string[] TextureLayoutHashes =
+        {
+            "1D52BB98AA5F54C67C22C39E8B2E400F",
+            "5390A985F58D5F4F95DB240E8789704"
+        };
+        private static bool HasGNFTexture(SerializedType type) => type.MatchHex(TextureLayoutHashes[0]);
+        private static bool HasExternalMipOffset(SerializedType type) => type.MatchHex(TextureLayoutHashes[0], TextureLayoutHashes[1]);
+
         public int m_Width;
         public int m_Height;
         public uint m_CompleteImageSize;
@@ -119,12 +127,14 @@ namespace AssetStudio
             {
                 m_MipCount = reader.ReadInt32();
             }
+            var texProfile = reader.assetsFile.assetsManager.Options.Profile;
             if (version >= (2, 6)) //2.6.0 and up
             {
                 var m_IsReadable = reader.ReadBoolean();
-                if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.CODM) reader.ReadBoolean();
+                if (texProfile == GameProfile.CODM) reader.ReadBoolean();
+                if (texProfile == GameProfile.GenshinImpact && HasGNFTexture(serializedType)) reader.ReadBoolean(); // GNF
             }
-            if (version >= 2020) //2020.1 and up
+            if (version >= 2020 || reader.assetsFile.assetsManager.Options.Profile == GameProfile.ZenlessZoneZero) //2020.1 and up
             {
                 var m_IsPreProcessed = reader.ReadBoolean();
             }
@@ -164,6 +174,12 @@ namespace AssetStudio
                     reader.ReadInt32(); // streaming group ID
                 }
                 var m_StreamingMipmapsPriority = reader.ReadInt32();
+                if (texProfile == GameProfile.GenshinImpact && HasGNFTexture(serializedType)) reader.ReadInt32(); // texture group
+                if (texProfile == GameProfile.ZenlessZoneZero)
+                {
+                    reader.ReadBoolean(); // m_IsCompressed
+                    reader.AlignStream();
+                }
             }
             m_ImageCount = reader.ReadInt32();
             var m_TextureDimension = reader.ReadInt32();
@@ -188,6 +204,8 @@ namespace AssetStudio
             var image_data_size = reader.ReadInt32();
             if (image_data_size == 0 && version >= (5, 3))//5.3.0 and up
             {
+                if (texProfile == GameProfile.GenshinImpact && HasExternalMipOffset(serializedType)) reader.ReadUInt32();
+                if (texProfile == GameProfile.ZenlessZoneZero) reader.ReadUInt32();
                 m_StreamData = new StreamingInfo(reader);
             }
 

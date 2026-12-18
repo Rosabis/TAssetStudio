@@ -157,10 +157,28 @@ public static class AnimationYaml
                     });
                     if (channel != null) { attribute = "blendShape." + channel.name; break; }
                 }
-                if (attribute == null) return false;
+                if (attribute == null)
+                {
+                    try { attribute = CustomCurveResolver.ToAttributeName(binding.customType, binding.attribute); }
+                    catch (ArgumentException) { return false; }
+                }
             }
-            else if (binding.typeID != ClassIDType.Transform || binding.attribute is < 1 or > 4) return false;
-            int width = attribute != null ? 1 : binding.attribute == 2 ? 4 : 3;
+            else if (binding.customType != 0)
+            {
+                try { attribute = CustomCurveResolver.ToAttributeName(binding.customType, binding.attribute); }
+                catch (ArgumentException) { return false; }
+            }
+            else if (binding.typeID == ClassIDType.GameObject)
+            {
+                var bytes = Encoding.UTF8.GetBytes("m_IsActive");
+                attribute = SevenZip.CRC.CalculateDigest(bytes, 0, (uint)bytes.Length) == binding.attribute
+                    ? "m_IsActive" : "missed_" + binding.attribute;
+            }
+            else if (binding.typeID == ClassIDType.MonoBehaviour) attribute = "script_" + binding.attribute;
+            else if (binding.typeID != ClassIDType.Transform) attribute = "typetree_" + binding.attribute;
+            int width = attribute != null || binding.customType != 0 || binding.typeID == ClassIDType.GameObject ||
+                        binding.typeID == ClassIDType.MonoBehaviour ? 1 : binding.attribute == 2 ? 4 : 3;
+            if (width == 3 && binding.attribute is < 1 or > 4) return false;
             var scalar = new AnimationCurve<float> { m_Curve = [], m_PreInfinity = 2, m_PostInfinity = 2, m_RotationOrder = 4 };
             var vectors = new AnimationCurve<Vector3> { m_Curve = [], m_PreInfinity = 2, m_PostInfinity = 2, m_RotationOrder = 4 };
             var quats = new AnimationCurve<Quaternion> { m_Curve = [], m_PreInfinity = 2, m_PostInfinity = 2, m_RotationOrder = 4 };

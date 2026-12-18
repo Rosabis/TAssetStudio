@@ -31,6 +31,10 @@ namespace AssetStudio
             set => BaseStream.Position = value;
         }
 
+        public long Remaining => BaseStream.Length - Position;
+
+        public long Length => BaseStream.Length;
+
         public override short ReadInt16()
         {
             if (Endian == EndianType.BigEndian)
@@ -134,5 +138,25 @@ namespace AssetStudio
             return base.ReadDouble();
         }
 #endif
+
+        public int ReadMhyInt()
+        {
+            var buffer = ReadBytes(6);
+            return buffer[2] | (buffer[4] << 8) | (buffer[0] << 0x10) | (buffer[5] << 0x18);
+        }
+
+        public uint ReadMhyUInt()
+        {
+            var buffer = ReadBytes(7);
+            return (uint)(buffer[1] | (buffer[6] << 8) | (buffer[3] << 0x10) | (buffer[2] << 0x18));
+        }
+
+        public string ReadMhyString()
+        {
+            var pos = BaseStream.Position;
+            var str = this.ReadStringToNull();
+            BaseStream.Position += 0x105 - (BaseStream.Position - pos);
+            return str;
+        }
     }
 }

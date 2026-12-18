@@ -1,4 +1,5 @@
-﻿using System.IO;
+﻿using System.Collections.Generic;
+using System.IO;
 
 namespace AssetStudio
 {
@@ -87,6 +88,29 @@ namespace AssetStudio
         public override void Write(byte[] buffer, int offset, int count)
         {
             _baseStream.Write(buffer, offset, count);
+        }
+
+        public long Remaining => Length - Position;
+
+        public IEnumerable<long> GetOffsets(string path = null)
+        {
+            if (path != null && AssetsHelper.TryGet(path, out var offsets))
+            {
+                foreach (var offset in offsets)
+                {
+                    Offset = offset;
+                    yield return offset;
+                }
+            }
+            else
+            {
+                while (Remaining > 0)
+                {
+                    Offset = BasePosition;
+                    yield return BasePosition;
+                    if (Offset >= BasePosition) break;
+                }
+            }
         }
 
         protected override void Dispose(bool disposing)

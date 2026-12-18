@@ -80,6 +80,20 @@ partial class AssetStudioGUIForm
             profile.DropDownItems.Add(item);
         }
         optionsToolStripMenuItem.DropDownItems.Add(profile);
+        var decryptGame = new ToolStripMenuItem("Decrypt game");
+        var currentGame = Studio.assetsManager.Options.GetGame();
+        foreach (var game in AssetStudio.GameManager.GetGames())
+        {
+            var item = new ToolStripMenuItem(game.Name) { Checked = game.Name == currentGame.Name };
+            item.Click += (_, _) =>
+            {
+                Studio.assetsManager.Options.Game = game;
+                foreach (ToolStripMenuItem option in decryptGame.DropDownItems) option.Checked = option == item;
+                StatusStripUpdate($"{game.Name}: reload files to apply.");
+            };
+            decryptGame.DropDownItems.Add(item);
+        }
+        optionsToolStripMenuItem.DropDownItems.Add(decryptGame);
         var bindPose = new ToolStripMenuItem("Repair skin bind poses") { CheckOnClick = true };
         bindPose.CheckedChanged += (_, _) => AssetStudio.ModelConverter.RepairBindPoses = bindPose.Checked;
         optionsToolStripMenuItem.DropDownItems.Add(bindPose);
@@ -284,6 +298,7 @@ partial class AssetStudioGUIForm
         ["Disable dependency index"] = "禁用依赖索引",
         ["Repair skin bind poses"] = "修复蒙皮绑定姿势",
         ["Game profile"] = "游戏布局",
+        ["Decrypt game"] = "解密游戏",
         ["Check for updates at startup"] = "启动时检查更新",
         ["Check for updates"] = "检查更新",
         ["Asset list to JSON"] = "资源列表导出为 JSON",

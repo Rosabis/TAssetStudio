@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
@@ -55,55 +56,79 @@ public sealed class AssetMap
         return result.Distinct().ToList();
     }
 
-    public static void ScanFolder(string folder, string output, AssetsManager settings)
+    private static List<(List<AssetEntry> rows, List<DependencyMap.Cab> records)> IndexFile(string path, AssetsManager settings)
     {
-        var root = Path.GetFullPath(folder);
-        var cab = Path.ChangeExtension(output, ".bin");
-        if (File.Exists(output) || File.Exists(cab)) throw new IOException("Index already exists.");
         var rows = new List<AssetEntry>();
         var records = new List<DependencyMap.Cab>();
         var scanner = new AssetsManager { Indexing = true };
         scanner.Options.Profile = settings.Options.Profile;
         scanner.Options.ParseByTypeTree = settings.Options.ParseByTypeTree;
         scanner.SkipParsing.UnionWith(settings.SkipParsing);
-        // Bundle readers share buffers. Release each input before opening the next one.
-        foreach (var path in Directory.EnumerateFiles(root, "*", new EnumerationOptions
-            { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false }))
+        try
         {
-            if (settings.AbortRequested) return;
-            try
+            scanner.IndexFile(path);
+            var containers = new Dictionary<Object, string>();
+            foreach (var obj in scanner.AssetsFileList.SelectMany(file => file.Objects))
             {
-                scanner.IndexFile(path);
-                var containers = new Dictionary<Object, string>();
-                foreach (var obj in scanner.AssetsFileList.SelectMany(file => file.Objects))
+                if (obj is ResourceManager resources)
+                    foreach (var pair in resources.m_Container)
+                        if (pair.Value.TryGet(out var resource)) containers.TryAdd(resource, pair.Key);
+                if (obj is IndexObject index)
+                    foreach (var pair in index.AssetMap)
+                        if (pair.Value.Object.TryGet(out var resource)) containers.TryAdd(resource, pair.Key);
+                if (obj is not AssetBundle bundle) continue;
+                foreach (var (name, info) in bundle.m_Container)
                 {
-                    if (obj is ResourceManager resources)
-                        foreach (var pair in resources.m_Container)
-                            if (pair.Value.TryGet(out var resource)) containers.TryAdd(resource, pair.Key);
-                    if (obj is not AssetBundle bundle) continue;
-                    foreach (var (name, info) in bundle.m_Container)
-                    {
-                        if (info.asset.TryGet(out var direct)) containers.TryAdd(direct, name);
-                        if (info.preloadIndex < 0 || info.preloadSize < 0 || info.preloadIndex > bundle.m_PreloadTable.Count - info.preloadSize) continue;
-                        for (int i = 0; i < info.preloadSize; i++)
-                            if (bundle.m_PreloadTable[info.preloadIndex + i].TryGet(out var asset)) containers.TryAdd(asset, name);
-                    }
-                }
-                foreach (var file in scanner.AssetsFileList)
-                {
-                    records.Add(DependencyMap.Describe(file));
-                    foreach (var obj in file.Objects)
-                    {
-                        if (settings.SkipExport.Contains(obj.type)) continue;
-                        string name = obj switch { NamedObject named => named.m_Name, GameObject go => go.m_Name, _ => null };
-                        rows.Add(AssetEntry.From(obj, string.IsNullOrEmpty(name) ? $"{obj.type} #{obj.m_PathID}" : name, settings.Options.ResolveContainer(file, containers.GetValueOrDefault(obj))));
-                    }
+                    if (info.asset.TryGet(out var direct)) containers.TryAdd(direct, name);
+                    if (info.preloadIndex < 0 || info.preloadSize < 0 || info.preloadIndex > bundle.m_PreloadTable.Count - info.preloadSize) continue;
+                    for (int i = 0; i < info.preloadSize; i++)
+                        if (bundle.m_PreloadTable[info.preloadIndex + i].TryGet(out var asset)) containers.TryAdd(asset, name);
                 }
             }
-            finally { scanner.Clear(); }
+            foreach (var file in scanner.AssetsFileList)
+            {
+                records.Add(DependencyMap.Describe(file));
+                foreach (var obj in file.Objects)
+                {
+                    if (settings.SkipExport.Contains(obj.type)) continue;
+                    string name = obj switch { NamedObject named => named.m_Name, GameObject go => go.m_Name, _ => null };
+                    rows.Add(AssetEntry.From(obj, string.IsNullOrEmpty(name) ? $"{obj.type} #{obj.m_PathID}" : name, settings.Options.ResolveContainer(file, containers.GetValueOrDefault(obj))));
+                }
+            }
+        }
+        finally { scanner.Clear(); }
+        return [(rows, records)];
+    }
+
+    public static void ScanFolder(string folder, string output, AssetsManager settings)
+    {
+        var root = Path.GetFullPath(folder);
+        var cab = Path.ChangeExtension(output, ".bin");
+        if (File.Exists(output) || File.Exists(cab)) throw new IOException("Index already exists.");
+        var files = Directory.EnumerateFiles(root, "*", new EnumerationOptions
+            { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false }).ToList();
+        var results = new List<(List<AssetEntry> rows, List<DependencyMap.Cab> records)>[files.Count];
+        // Each worker owns its own AssetsManager: bundle readers share temporary buffers, so
+        // they must not be shared across threads. Results are merged in file order.
+        Parallel.For(0, files.Count, new ParallelOptions
+        {
+            MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2)
+        }, i =>
+        {
+            if (settings.AbortRequested) return;
+            results[i] = IndexFile(files[i], settings);
+        });
+        if (settings.AbortRequested) return;
+        var rows = new List<AssetEntry>();
+        var records = new List<DependencyMap.Cab>();
+        foreach (var result in results)
+        {
+            if (result == null) continue;
+            rows.AddRange(result[0].rows);
+            records.AddRange(result[0].records);
         }
         if (settings.AbortRequested) return;
-        SavePair(output, scanner.Options.Profile, rows, records, root);
+        SavePair(output, settings.Options.Profile, rows, records, root);
     }
 
     public static void SaveBoth(string path, GameProfile game, IEnumerable<AssetEntry> entries, IEnumerable<SerializedFile> files, string root = null)
@@ -137,7 +162,9 @@ public sealed class AssetMap
                 var map = new AssetMap { AssetEntries = rows, GameType = game switch
                 {
                     GameProfile.CODM => 73, GameProfile.DBLegends => 74, GameProfile.ExAstris => 41,
-                    GameProfile.ShiningNikki => 23, GameProfile.ArknightsEndfield => 34, GameProfile.LoveAndDeepspace => 38, _ => 0
+                    GameProfile.ShiningNikki => 23, GameProfile.ArknightsEndfield => 34, GameProfile.LoveAndDeepspace => 38,
+                    GameProfile.GenshinImpact => 20, GameProfile.HonkaiImpact3 => 21, GameProfile.ZenlessZoneZero => 22,
+                    GameProfile.HonkaiStarRail => 24, GameProfile.HonorOfKings => 25, _ => 0
                 }};
                 MessagePackSerializer.Serialize(buffer, map, Options);
                 break;

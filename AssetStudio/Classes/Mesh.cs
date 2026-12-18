@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using static AssetStudio.CustomOptions.GameSpecific.CustomMeshOptions;
@@ -402,6 +403,14 @@ namespace AssetStudio
         }
     }
 
+    public static class MeshLayout
+    {
+        // Legacy layout hashes from tStudio. These select a serialization layout, not a decryption key.
+        public const string VertexColorSkinning = "413A501B79022BF2DF389A82002FC81F";
+        public const string VarintVertices = "70AE601CDF0C273E745D9EC1333426A4";
+        public static bool HasVertexColorSkinning(SerializedType type) => type.MatchHex(VertexColorSkinning);
+    }
+
     public class MeshBlendShapeChannel
     {
         public string name;
@@ -466,6 +475,18 @@ namespace AssetStudio
 
             if (version >= (4, 3)) //4.3 and up
             {
+                var profile = reader.assetsFile.assetsManager.Options.Profile;
+                if (profile.IsTCT())
+                {
+                    reader.ReadBoolean(); // isBigIndex
+                    reader.ReadBoolean(); // isCompressed
+                    reader.ReadBoolean(); // m_UseDraco
+                    reader.AlignStream();
+                    var compressDataCount = reader.ReadInt32();
+                    if (compressDataCount < 0 || compressDataCount > reader.Remaining / 36)
+                        throw new InvalidDataException("Invalid compressed blend-shape count.");
+                    _ = new AABB(reader);
+                }
                 int numVerts = reader.ReadInt32();
                 reader.ThrowIfTooLarge(numVerts * 40f);
                 vertices = new BlendShapeVertex[numVerts];
@@ -481,7 +502,6 @@ namespace AssetStudio
                     shapes.Add(new MeshBlendShape(reader));
                 }
 
-                var profile = reader.assetsFile.assetsManager.Options.Profile;
                 if (profile == GameProfile.LoveAndDeepspace) reader.AlignStream();
                 int numChannels = reader.ReadInt32();
                 channels = new List<MeshBlendShapeChannel>();
@@ -564,6 +584,11 @@ namespace AssetStudio
                 firstVertex = reader.ReadUInt32();
                 vertexCount = reader.ReadUInt32();
                 localAABB = new AABB(reader);
+            }
+            if (reader.assetsFile.assetsManager.Options.Profile.IsTCT())
+            {
+                var boneTransfer = reader.ReadUInt16Array();
+                reader.AlignStream();
             }
         }
     }
@@ -670,9 +695,24 @@ namespace AssetStudio
                         var m_StreamCompression = reader.ReadByte();
                     }
                     var m_IsReadable = reader.ReadBoolean();
+                    var profile = reader.assetsFile.assetsManager.Options.Profile;
+                    if (profile == GameProfile.HonkaiImpact3)
+                    {
+                        reader.ReadBoolean(); // high precision position
+                        reader.ReadBoolean(); // high precision tangent
+                        reader.ReadBoolean(); // high precision uv
+                    }
                     var m_KeepVertices = reader.ReadBoolean();
                     var m_KeepIndices = reader.ReadBoolean();
-                    if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.ArknightsEndfield)
+                    if (profile.IsTCT())
+                    {
+                        reader.ReadBoolean(); // compressed vertex
+                    }
+                    if (profile == GameProfile.HonkaiImpact3 && MeshLayout.HasVertexColorSkinning(serializedType))
+                    {
+                        reader.ReadBoolean();
+                    }
+                    if (profile == GameProfile.ArknightsEndfield)
                     {
                         reader.ReadBoolean(); // collision only
                         collisionMeshBaked = reader.ReadBoolean();
@@ -681,7 +721,17 @@ namespace AssetStudio
                 }
                 reader.AlignStream();
 
-                if (version.IsTuanjie)
+                if ((reader.assetsFile.assetsManager.Options.Profile.IsGIGroup() || reader.assetsFile.assetsManager.Options.Profile == GameProfile.HonkaiImpact3)
+                    && (version.IsTuanjie || reader.assetsFile.assetsManager.Options.Profile == GameProfile.HonkaiImpact3 && MeshLayout.HasVertexColorSkinning(serializedType)))
+                {
+                    reader.ReadBoolean();
+                    reader.AlignStream();
+                }
+                if (reader.assetsFile.assetsManager.Options.Profile.IsTCT())
+                {
+                    reader.ReadVector4(); // m_UVBound
+                    _ = new AABB(reader); // m_PositionBound
+                }                if (version.IsTuanjie)
                 {
                     var tuanjieParsingMode = assetsFile.assetsManager.Options.GameSpecific.Meshes.TuanjieMeshParsingMode;
                     var parseAsTuanjie = tuanjieParsingMode == MeshParsingMode.Tuanjie;
@@ -803,6 +853,14 @@ namespace AssetStudio
                 if (!collisionMeshBaked) m_CompressedMesh = new CompressedMesh(reader);
             }
 
+            if (reader.assetsFile.assetsManager.Options.Profile.IsTCT())
+            {
+                var dracoSize = reader.ReadInt32();
+                if (dracoSize < 0 || dracoSize > reader.Remaining) throw new InvalidDataException("Invalid Draco data.");
+                reader.Position += dracoSize;
+                reader.AlignStream();
+            }
+
             reader.Position += 24; //AABB m_LocalAABB
 
             if (version <= (3, 4)) //3.4.2 and earlier
@@ -825,8 +883,9 @@ namespace AssetStudio
 
             if (version.IsInRange((2, 5), (6000, 6))) //2.5 - 6000.6 down
             {
-                if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.ExAstris) reader.ReadInt32(); // collider type
-            int m_MeshUsageFlags = reader.ReadInt32();
+                var meshProfile = reader.assetsFile.assetsManager.Options.Profile;
+                if (meshProfile == GameProfile.ExAstris) reader.ReadInt32(); // collider type
+                int m_MeshUsageFlags = reader.ReadInt32();
             }
 
             if (version >= (2022, 1)) //2022.1 and up
@@ -850,8 +909,16 @@ namespace AssetStudio
                 var m_BakedTriangleCollisionMeshSize = reader.ReadInt32();
                 reader.Position += m_BakedTriangleCollisionMeshSize; //skip byte[] m_BakedTriangleCollisionMesh
                 reader.AlignStream();
+                if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.HonkaiImpact3) reader.ReadBoolean(); // m_MeshOptimized
             }
 
+            var layoutProfile = reader.assetsFile.assetsManager.Options.Profile;
+            if (layoutProfile == GameProfile.ZenlessZoneZero)
+            {
+                reader.ReadBoolean(); // close mesh dynamic compression
+                reader.AlignStream();
+                reader.ReadInt32(); reader.ReadInt32(); reader.ReadInt32();
+            }
             if (version >= (2018, 2)) //2018.2 and up
             {
                 var m_MeshMetrics = new float[2];
@@ -860,6 +927,30 @@ namespace AssetStudio
                 if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.ArknightsEndfield) reader.ReadSingle();
             }
 
+            if (layoutProfile.IsGIGroup())
+            {
+                reader.ReadBoolean(); // metrics dirty
+                reader.AlignStream();
+                reader.ReadBoolean(); // close mesh dynamic compression
+                reader.AlignStream();
+            }
+            if (layoutProfile == GameProfile.ZenlessZoneZero)
+            {
+                reader.ReadBoolean(); // metrics dirty
+                reader.AlignStream();
+                reader.ReadBoolean(); // close mesh dynamic compression
+                reader.AlignStream();
+                reader.ReadInt32(); reader.ReadInt32(); reader.ReadInt32();
+                reader.ReadBoolean(); reader.AlignStream(); // pack skin data
+                reader.ReadBoolean(); reader.ReadBoolean(); reader.AlignStream(); // BVH flags
+                var bvhLevelsSize = reader.ReadInt32();
+                if (bvhLevelsSize < 0 || bvhLevelsSize > reader.Remaining) throw new InvalidDataException("Invalid BVH size.");
+                reader.Position += bvhLevelsSize; reader.AlignStream();
+                reader.ReadUInt64();
+                var bvhSize = reader.ReadInt32();
+                if (bvhSize < 0 || bvhSize > reader.Remaining) throw new InvalidDataException("Invalid BVH buffer.");
+                reader.Position += bvhSize; reader.AlignStream();
+            }
             if (version >= (2018, 3)) //2018.3 and up
             {
                 reader.AlignStream();

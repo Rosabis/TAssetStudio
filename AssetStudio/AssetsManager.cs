@@ -17,6 +17,7 @@ namespace AssetStudio
     {
         public readonly AssetsManagerOptions Options = new AssetsManagerOptions();
         public readonly List<SerializedFile> AssetsFileList = new List<SerializedFile>();
+        public Game Game => Options.GetGame();
 
         internal UnityVersion AutoLegacyVersion = null;
         internal Dictionary<string, int> AssetsFileIndexCache = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -140,6 +141,7 @@ namespace AssetStudio
 
 #if NET10_0_OR_GREATER
         public DependencyMap Dependencies { get; set; }
+        public CabMap CabOffsets { get; set; }
         public volatile bool AbortRequested;
         internal bool Indexing;
         internal void IndexFile(string path) => Load(new[] { path });
@@ -205,9 +207,29 @@ namespace AssetStudio
 #if NET10_0_OR_GREATER
             var reader = Plugin.PluginManager.Open(fullName);
             if (reader.BundleLoader != null) return LoadBundleFile(reader);
+            if (CabOffsets != null)
+            {
+                var root = Path.GetDirectoryName(Path.GetFullPath(fullName));
+                var relative = Path.GetRelativePath(root, fullName);
+                var offsets = CabOffsets.OffsetsFor(relative);
+                if (offsets.Length > 1)
+                {
+                    reader.Dispose();
+                    bool ok = true;
+                    foreach (var offset in offsets)
+                    {
+                        if (AbortRequested) break;
+                        using var sub = CabOffsets.OpenAt(root, relative, offset);
+                        ok &= LoadFile(sub);
+                    }
+                    return ok;
+                }
+            }
 #else
             var reader = new FileReader(fullName);
 #endif
+            reader.Game = Game;
+            reader = reader.PreProcessing(Game);
             return LoadFile(reader);
         }
 
@@ -233,6 +255,18 @@ namespace AssetStudio
                     break;
                 case FileType.ZipFile:
                     LoadZipFile(reader);
+                    break;
+                case FileType.BlockFile:
+                    LoadBlockFile(reader);
+                    break;
+                case FileType.BlkFile:
+                    LoadBlkFile(reader);
+                    break;
+                case FileType.MhyFile:
+                    LoadMhyFile(reader);
+                    break;
+                case FileType.FBAUFile:
+                    LoadFBAUFile(reader);
                     break;
                 case FileType.ResourceFile when !fromZip:
                     reader.Dispose();
@@ -317,7 +351,7 @@ namespace AssetStudio
             return true;
         }
 
-        private bool LoadAssetsFromMemory(FileReader reader, string originalPath, UnityVersion assetBundleUnityVer = null)
+        private bool LoadAssetsFromMemory(FileReader reader, string originalPath, UnityVersion assetBundleUnityVer = null, long originalOffset = 0)
         {
             if (!assetsFileListHash.Contains(reader.FileName))
             {
@@ -325,6 +359,7 @@ namespace AssetStudio
                 {
                     var assetsFile = new SerializedFile(reader, this);
                     assetsFile.originalPath = originalPath;
+                    assetsFile.BundleOffset = originalOffset;
                     if (assetBundleUnityVer != null && assetsFile.header.m_Version < SerializedFileFormatVersion.Unknown_7)
                     {
                         assetsFile.version = assetBundleUnityVer;
@@ -352,9 +387,10 @@ namespace AssetStudio
             return true;
         }
 
-        private bool LoadBundleFile(FileReader reader, string originalPath = null)
+        private bool LoadBundleFile(FileReader reader, string originalPath = null, long originalOffset = 0)
         {
             Logger.Info($"Loading \"{reader.FullPath}\"");
+            if (originalOffset != 0) reader.Position = originalOffset;
             Logger.Debug($"Bundle offset: {reader.Position}");
             var bundleStream = new OffsetStream(reader);
             var bundleReader = new FileReader(reader.FullPath, bundleStream);
@@ -367,7 +403,7 @@ namespace AssetStudio
 #else
                 var bundleFile = new BundleFile(bundleReader, Options);
 #endif
-                isLoaded = LoadBundleFiles(bundleReader, bundleFile, originalPath);
+                isLoaded = LoadBundleFiles(bundleReader, bundleFile, originalPath, originalOffset);
                 if (!isLoaded)
                     return false;
 
@@ -436,6 +472,157 @@ namespace AssetStudio
                 }
             }
             return true;
+        }
+
+        private void LoadBlockFile(FileReader reader)
+        {
+            Logger.Info($"Loading \"{reader.FullPath}\"");
+            try
+            {
+                using var stream = new OffsetStream(reader.BaseStream, 0, reader.Length);
+                foreach (var offset in stream.GetOffsets(reader.FullPath))
+                {
+                    var name = offset.ToString("X8");
+                    Logger.Info($"Loading Block {name}");
+                    var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), name);
+                    using var subReader = new FileReader(dummyPath, stream, Game, true);
+                    subReader.Game = Game;
+                    switch (subReader.FileType)
+                    {
+                        case FileType.ENCRFile:
+                        case FileType.BundleFile:
+                            LoadBundleFile(subReader, reader.FullPath, offset);
+                            break;
+                        case FileType.BlbFile:
+                            LoadBlbFile(subReader, reader.FullPath, offset);
+                            break;
+                        case FileType.MhyFile:
+                            LoadMhyFile(subReader, reader.FullPath, offset, false);
+                            break;
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.Error($"Error while reading block file {reader.FileName}", e);
+            }
+            finally { reader.Dispose(); }
+        }
+
+        private void LoadBlkFile(FileReader reader)
+        {
+            Logger.Info($"Loading \"{reader.FullPath}\"");
+            try
+            {
+                using var stream = BlkUtils.Decrypt(reader, (Blk)Game);
+                foreach (var offset in stream.GetOffsets(reader.FullPath))
+                {
+                    var name = offset.ToString("X8");
+                    Logger.Info($"Loading Block {name}");
+                    var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), name);
+                    using var subReader = new FileReader(dummyPath, stream, Game, true);
+                    subReader.Game = Game;
+                    switch (subReader.FileType)
+                    {
+                        case FileType.BundleFile:
+                            LoadBundleFile(subReader, reader.FullPath, offset);
+                            break;
+                        case FileType.MhyFile:
+                            LoadMhyFile(subReader, reader.FullPath, offset, false);
+                            break;
+                    }
+                }
+            }
+            catch (InvalidCastException)
+            {
+                Logger.Error($"Game type mismatch, Expected {nameof(Blk)} but got {Game.Name} ({Game.GetType().Name}) !!");
+            }
+            catch (Exception e)
+            {
+                Logger.Error($"Error while reading blk file {reader.FileName}", e);
+            }
+            finally { reader.Dispose(); }
+        }
+
+        private void LoadMhyFile(FileReader reader, string originalPath = null, long originalOffset = 0, bool log = true)
+        {
+            if (log) Logger.Info($"Loading \"{reader.FullPath}\"");
+            try
+            {
+                var mhyFile = new MhyFile(reader, (Mhy)Game);
+                foreach (var file in mhyFile.fileList)
+                {
+                    var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), file.fileName);
+                    var cabReader = new FileReader(dummyPath, file.stream);
+                    if (cabReader.FileType == FileType.AssetsFile)
+                        LoadAssetsFromMemory(cabReader, originalPath ?? reader.FullPath, mhyFile.m_Header.unityRevision, originalOffset);
+                    else
+                        ResourceFileReaders.TryAdd(file.fileName, cabReader);
+                }
+            }
+            catch (InvalidCastException)
+            {
+                Logger.Error($"Game type mismatch, Expected {nameof(Mhy)} but got {Game.Name} ({Game.GetType().Name}) !!");
+            }
+            catch (Exception e)
+            {
+                var str = $"Error while reading mhy file {reader.FullPath}";
+                if (originalPath != null) str += $" from {Path.GetFileName(originalPath)}";
+                Logger.Error(str, e);
+            }
+            finally { reader.Dispose(); }
+        }
+
+        private void LoadFBAUFile(FileReader reader, string originalPath = null, long originalOffset = 0, bool log = true)
+        {
+            if (log) Logger.Info($"Loading \"{reader.FullPath}\"");
+            try
+            {
+                var fbauFile = new FBAUFile(reader, Game);
+                foreach (var file in fbauFile.fileList)
+                {
+                    var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), file.fileName);
+                    var subReader = new FileReader(dummyPath, file.stream);
+                    if (subReader.FileType == FileType.AssetsFile)
+                        LoadAssetsFromMemory(subReader, originalPath ?? reader.FullPath, fbauFile.m_Header.unityRevision, originalOffset);
+                    else
+                        ResourceFileReaders.TryAdd(file.fileName, subReader);
+                }
+            }
+            catch (InvalidCastException)
+            {
+                Logger.Error("Game type mismatch!!");
+            }
+            catch (Exception e)
+            {
+                var str = $"Error while reading bundle file {reader.FullPath}";
+                if (originalPath != null) str += $" from {Path.GetFileName(originalPath)}";
+                Logger.Error(str, e);
+            }
+            finally { reader.Dispose(); }
+        }
+
+        private void LoadBlbFile(FileReader reader, string originalPath = null, long originalOffset = 0, bool log = true)
+        {
+            if (log) Logger.Info($"Loading \"{reader.FullPath}\"");
+            try
+            {
+                var blbFile = new BlbFile(reader, reader.FullPath);
+                foreach (var file in blbFile.fileList)
+                {
+                    var dummyPath = Path.Combine(Path.GetDirectoryName(reader.FullPath), file.fileName);
+                    var subReader = new FileReader(dummyPath, file.stream);
+                    if (subReader.FileType == FileType.AssetsFile)
+                        LoadAssetsFromMemory(subReader, originalPath ?? reader.FullPath, blbFile.m_Header.unityRevision, originalOffset);
+                    else
+                        ResourceFileReaders.TryAdd(file.fileName, subReader);
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.Error($"Error while reading blb file {reader.FullPath}", e);
+            }
+            finally { reader.Dispose(); }
         }
 
         private void LoadWebFile(FileReader reader)
@@ -810,6 +997,9 @@ namespace AssetStudio
                                 obj = new Shader(objectReader);
                                 break;
 #if NET10_0_OR_GREATER
+                            case ClassIDType.IndexObject:
+                                obj = new IndexObject(objectReader);
+                                break;
                             case ClassIDType.PrefabInstance:
                             case ClassIDType.Tilemap:
                             case ClassIDType.Grid:

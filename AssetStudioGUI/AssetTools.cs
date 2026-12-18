@@ -138,9 +138,11 @@ partial class AssetStudioGUIForm
         Add("Load dependency index", false, path =>
         {
             assetsManager.Dependencies = DependencyMap.Load(path);
+            if (path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+                assetsManager.CabOffsets = CabMap.FromDependencyMap(path);
             StatusStripUpdate("Dependency index enabled for subsequent loads.");
         });
-        miscToolStripMenuItem.DropDownItems.Add("Disable dependency index", null, (_, _) => assetsManager.Dependencies = null);
+        miscToolStripMenuItem.DropDownItems.Add("Disable dependency index", null, (_, _) => { assetsManager.Dependencies = null; assetsManager.CabOffsets = null; });
         Add("Save type trees", true, path =>
         {
             int count = TypeTreeCatalog.Save(path, assetsManager.AssetsFileList.SelectMany(file => file.m_Types));

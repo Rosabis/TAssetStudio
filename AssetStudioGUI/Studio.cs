@@ -369,6 +369,13 @@ namespace AssetStudioGUI
                                 containers.Add((m_Container.Value, m_Container.Key));
                             }
                             break;
+                        case IndexObject m_IndexObject:
+                            foreach (var index in m_IndexObject.AssetMap)
+                            {
+                                containers.Add((index.Value.Object, index.Key));
+                            }
+                            exportable = true;
+                            break;
                         case NamedObject m_NamedObject:
                             assetItem.Text = m_NamedObject.m_Name;
                             break;

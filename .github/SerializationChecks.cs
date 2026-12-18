@@ -12,6 +12,8 @@ internal static class SerializationChecks
     public static void Main()
     {
         CheckUnity6SkinLayouts();
+        CheckCustomCurves();
+        CheckCryptoPort();
         var directory = Directory.CreateTempSubdirectory();
         try
         {
@@ -27,6 +29,7 @@ internal static class SerializationChecks
                     CheckGameLayout(file, GameProfile.CODM);
                     CheckGameLayout(file, GameProfile.DBLegends);
                     CheckGameLayout(file, GameProfile.ArknightsEndfield);
+                    CheckIndexObject(file);
                     CheckProfileFields(file);
                     CheckP2(directory.FullName);
                     CheckWorkspace(directory.FullName);
@@ -177,6 +180,8 @@ internal static class SerializationChecks
         if (yaml == null || !yaml.Contains("time: 0.5") || !yaml.Contains("value: {x: 4, y: 5, z: 6}")) throw new Exception("Dense animation mismatch");
         dense.m_ClipBindingConstant.genericBindings[0].typeID = ClassIDType.MonoBehaviour;
         if (AnimationYaml.Convert(dense) != null) throw new Exception("Unsupported binding discarded");
+        dense.m_MuscleClip.m_Clip.data.m_DenseClip = new() { m_FrameCount = 2, m_CurveCount = 1, m_SampleRate = 2, m_SampleArray = [1, 2] };
+        if (AnimationYaml.Convert(dense)?.Contains("script_") != true) throw new Exception("Script binding lost");
         dense.version = new UnityVersion(2020, 3);
         dense.m_ClipBindingConstant.genericBindings = [new() { typeID = ClassIDType.Animator, customType = 8, attribute = 7 }];
         dense.m_MuscleClip.m_Clip.data.m_DenseClip = new() { m_FrameCount = 1, m_CurveCount = 1, m_SampleRate = 30, m_SampleArray = [2] };
@@ -211,11 +216,20 @@ internal static class SerializationChecks
         if (blend.vertices.Length != 2 || blend.vertices[0].vertex.Z != 5 || blend.shapes[1].firstVertex != 1 || buffer.Position != buffer.Length)
             throw new Exception("Packed vertex mismatch");
         buffer.SetLength(0);
-        writer.Write(new byte[68]); buffer.Position = 0;
-        _ = new Clip(Read());
-        if (buffer.Position != 68) throw new Exception("Unexpected LoveAndDeepspace clip length");
-        buffer.Position = 32; writer.Write(1); buffer.Position = 0;
-        try { _ = new Clip(Read()); throw new Exception("Unsupported tracks ignored"); } catch (NotSupportedException) { }
+        buffer.Position = 0;
+        // LoveAndDeepspace ACL container directly (independent of Clip streamed/dense prefix).
+        // curveCount, sizes, counts, two 16-byte track blocks, one ID map, scalar IDs.
+        writer.Write(3u); writer.Write(8u); writer.Write(4u); writer.Write(1u); writer.Write(0u);
+        writer.Write(1); writer.Write(new byte[16]); writer.Write(1); writer.Write(new byte[16]);
+        writer.Write(1); writer.Write(10u); writer.Write(20u); writer.Write(30u);
+        writer.Write(2); writer.Write(40u); writer.Write(50u);
+        buffer.Position = 0;
+        var acl = new LnDACLClip(); acl.Read(Read());
+        if (acl.curveCount != 3) throw new Exception($"ACL count {acl.curveCount} pos {buffer.Position}");
+        if (acl.curveCount != 3 || acl.transformTracks.Length != 16 ||
+            acl.scalarTracks.Length != 16 || acl.transformIds[0].scale != 30 ||
+            acl.scalarIds[1] != 50 || buffer.Position != buffer.Length)
+            throw new Exception($"LoveAndDeepspace ACL container mismatch: {acl.curveCount}/{acl.transformTracks.Length}/{acl.scalarTracks.Length}/{acl.transformIds.Count}/{acl.scalarIds.Length}/{buffer.Position}/{buffer.Length}");
         foreach (var profile in new[] { GameProfile.ArknightsEndfield, GameProfile.ExAstris })
         {
             file.assetsManager.Options.Profile = profile;
@@ -236,8 +250,116 @@ internal static class SerializationChecks
         }
     }
 
+    private static void CheckCryptoPort()
+    {
+        // GameType mapping from the layout profiles.
+        if (GameProfile.GenshinImpact.ToGameType() != GameType.GI ||
+            GameProfile.HonkaiImpact3.ToGameType() != GameType.BH3 ||
+            GameProfile.ZenlessZoneZero.ToGameType() != GameType.ZZZ ||
+            GameProfile.LoveAndDeepspace.ToGameType() != GameType.LoveAndDeepspace)
+            throw new Exception("GameProfile -> GameType mapping mismatch");
+        var gi = GameManager.GetGame(GameType.GI);
+        if (gi is not Mhy || !gi.Type.IsGI())
+            throw new Exception("GI game entry is not an Mhy decryptor");
+        if (GameManager.GetGame(GameType.GI_Pack) is not Mr0k)
+            throw new Exception("GI_Pack game entry is not Mr0k");
+        if (!GameManager.GetGame(GameType.GI_CB2).Type.IsGICB2())
+            throw new Exception("GI_CB2 game entry mismatch");
+
+        // String and byte signatures for the special loaders.
+        FileReader Detect(byte[] bytes) => new FileReader("detect.bin", new MemoryStream(bytes));
+        void Expect(byte[] bytes, FileType expected)
+        {
+            using var reader = Detect(bytes);
+            if (reader.FileType != expected)
+                throw new Exception($"FileType detection expected {expected}, got {reader.FileType}");
+        }
+        Expect(Encoding.ASCII.GetBytes("blk\0"), FileType.BlkFile);
+        Expect(Encoding.ASCII.GetBytes("ENCR\0"), FileType.ENCRFile);
+        Expect(Encoding.ASCII.GetBytes("FBAU\0"), FileType.FBAUFile);
+        Expect(Encoding.ASCII.GetBytes("mhy0"), FileType.MhyFile);
+        Expect(Encoding.ASCII.GetBytes("mhy1"), FileType.MhyFile);
+        Expect(new byte[] { 0x42, 0x6C, 0x62, 0x02 }, FileType.BlbFile);
+
+        // ParseFakeHeader finds a UnityFS header after a prefix and leaves the reader at offset 0.
+        var prefix = new byte[0x1000];
+        Encoding.ASCII.GetBytes("UnityFS\0").CopyTo(prefix, 0x800);
+        using var fake = new FileReader("fake.bin", new MemoryStream(prefix));
+        var fixedReader = ImportHelper.ParseFakeHeader(fake);
+        if (fixedReader.Position != 0 || fixedReader.FileType != FileType.BundleFile)
+            throw new Exception("ParseFakeHeader did not rebase the UnityFS header");
+        fixedReader.Dispose();
+
+        // UnityCN key table and decryptor exist (real encrypted bundles need a key).
+        if (GameManager.GetGame(GameType.UnityCN) is not Game cn || !cn.Type.IsUnityCN())
+            throw new Exception("UnityCN game entry mismatch");
+        if (!UnityCN.SetKey("00112233445566778899AABBCCDDEEFF"))
+            throw new Exception("UnityCN.SetKey rejected a valid key");
+    }
+
+    private static void CheckCustomCurves()
+    {
+        if (CustomCurveResolver.ToAttributeName(21, 3) != "m_Materials.Array.data[3]")
+            throw new Exception("Renderer curve binding mismatch");
+        if (CustomCurveResolver.ToAttributeName(32, 3) != "m_Weight")
+            throw new Exception("Rotation constraint binding mismatch");
+        if (CustomCurveResolver.ToAttributeName(32, 11) != "m_Sources.Array.data[0].sourceTransform")
+            throw new Exception("Constraint source binding mismatch");
+        if (CustomCurveResolver.ToAttributeName(27, 0) != "ParticleSystem_0")
+            throw new Exception("Particle system binding mismatch");
+    }
+
+    private static void CheckIndexObject(SerializedFile file)
+    {
+        using var buffer = new MemoryStream();
+        using var writer = new BinaryWriter(buffer);
+        using var binary = new EndianBinaryReader(buffer, EndianType.LittleEndian);
+        ObjectReader Read() => new(binary, file, new ObjectInfo { byteSize = (uint)buffer.Length });
+        file.version = new UnityVersion(2020, 3);
+        writer.Write(0); // m_Name (empty aligned string)
+        writer.Write(2);
+        writer.Write(4); writer.Write(Encoding.ASCII.GetBytes("hero"));
+        writer.Write(0); writer.Write(1L); writer.Write(32UL);
+        writer.Write(4); writer.Write(Encoding.ASCII.GetBytes("icon"));
+        writer.Write(0); writer.Write(2L); writer.Write(64UL);
+        buffer.Position = 0;
+        var index = new IndexObject(Read());
+        if (index.Count != 2)
+            throw new Exception($"IndexObject count mismatch: {index.Count}");
+        if (index.AssetMap[0].Key != "hero" || index.AssetMap[0].Value.Size != 32)
+            throw new Exception($"IndexObject first entry mismatch: {index.AssetMap[0].Key}/{index.AssetMap[0].Value.Size}");
+        if (index.AssetMap[1].Key != "icon" || index.AssetMap[1].Value.Object.m_PathID != 2 || buffer.Position != buffer.Length)
+            throw new Exception($"IndexObject second entry mismatch: {index.AssetMap[1].Key}/{index.AssetMap[1].Value.Object.m_PathID}/{buffer.Position}/{buffer.Length}");
+        buffer.SetLength(0);
+        writer.Write(0); // m_Name
+        writer.Write(-1);
+        buffer.Position = 0;
+        try { _ = new IndexObject(Read()); throw new Exception("Invalid IndexObject count accepted"); }
+        catch (InvalidDataException) { }
+    }
+
     private static void CheckP2(string root)
     {
+        var cabBin = Path.Combine(root, "offsets.bin");
+        using (var fs = File.Create(cabBin))
+        using (var w = new BinaryWriter(fs))
+        {
+            w.Write(root);
+            w.Write(2);
+            w.Write("cabA"); w.Write("pack"); w.Write(0L); w.Write(0);
+            w.Write("cabB"); w.Write("pack"); w.Write(100L); w.Write(0);
+        }
+        var cabMap = CabMap.FromDependencyMap(cabBin, root);
+        if (cabMap.Count != 2 || !cabMap.TryGet("cabB", out var cabPath, out var cabOffset) ||
+            cabPath != "pack" || cabOffset != 100 || cabMap.OffsetsFor("pack").Length != 2)
+            throw new Exception("CABMap offset mismatch");
+        var packFile = Path.Combine(root, "pack");
+        File.WriteAllBytes(packFile, new byte[64]);
+        try { cabMap.OpenAt(root, "pack", 100); throw new Exception("Invalid CAB offset accepted"); }
+        catch (InvalidDataException) { }
+        using var opened = cabMap.OpenAt(root, "pack", 8);
+        if (opened.BaseStream.Position != 0) throw new Exception("CAB offset stream not rewound");
+
         var rawPath = Path.Combine(root, "packed.assets");
         var payload = new byte[16]; payload[8] = 1;
         File.WriteAllBytes(rawPath, Fixture(true, false, ClassIDType.AnimationClip, payload));

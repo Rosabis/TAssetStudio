@@ -147,6 +147,7 @@ namespace AssetStudioCLI.Options
         public static Option<string> o_typeTrees;
         public static Option<string> o_resourceIndex;
         public static Option<string> o_game;
+        public static Option<int> o_keyIndex;
         public static Option<string> o_query;
         public static Option<string> o_dependencyMap;
         public static Option<string> o_saveDependencyMap;
@@ -633,7 +634,10 @@ namespace AssetStudioCLI.Options
                 optionHelpGroup: HelpGroups.Advanced
             );
 #if NET10_0_OR_GREATER
-            o_game = new GroupedOption<string>("Normal", "--game <profile>", "Object layouts: Normal, CODM, DBLegends, ExAstris, ShiningNikki, ArknightsEndfield, LoveAndDeepspace.\n", "--game CODM\n", HelpGroups.Advanced);
+            o_game = new GroupedOption<string>("Normal", "--game <profile>", "Object layouts and decryptor games. Layouts: Normal, CODM, DBLegends, ExAstris, ShiningNikki, ArknightsEndfield, LoveAndDeepspace, GenshinImpact, HonkaiImpact3, ZenlessZoneZero, HonkaiStarRail, HonorOfKings. Any tStudio game name (e.g. GI_CB2, BH3Pre, ZZZ_CB2, SR_CB2) also selects its decryptor.\n", "--game CODM\n", HelpGroups.Advanced);
+#if NET10_0_OR_GREATER
+            o_keyIndex = new GroupedOption<int>(0, "--key-index <index>", "UnityCN key index from Keys.json (used with UnityCN games).\n", "--key-index 0\n", HelpGroups.Advanced);
+#endif
             o_query = new GroupedOption<string>(null, "--query <expression>", "Filter exportable assets using field=value terms, text: or regex:.\n", "--query \"type=Texture2D;width=2048;-name=icon\"\n", HelpGroups.Advanced);
             o_dependencyMap = new GroupedOption<string>(null, "--dependency-map <path>", "Resolve loaded file references with a local bundle index.\n", "--dependency-map dependencies.json\n", HelpGroups.Advanced);
             o_saveDependencyMap = new GroupedOption<string>(null, "--save-dependency-map <path>", "Save a new bundle index after loading.\n", "--save-dependency-map dependencies.json\n", HelpGroups.Advanced);
@@ -1417,13 +1421,16 @@ namespace AssetStudioCLI.Options
                             o_query.Value = value;
                             break;
                         case "--game":
-                            if (!Enum.TryParse<GameProfile>(value, true, out var game) || !Enum.IsDefined(game))
+                            o_game.Value = value;
+                            break;
+                        case "--key-index":
+                            if (!int.TryParse(value, out var keyIndex))
                             {
-                                Console.Error.WriteLine("Unknown game profile: " + value);
+                                Console.Error.WriteLine("Invalid key index: " + value);
                                 Environment.ExitCode = 2;
                                 return;
                             }
-                            o_game.Value = game.ToString();
+                            o_keyIndex.Value = keyIndex;
                             break;
                         case "--structured":
                             var format = value.ToUpperInvariant();

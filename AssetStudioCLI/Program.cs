@@ -43,10 +43,34 @@ namespace AssetStudioCLI
             try
             {
 #if NET10_0_OR_GREATER
-                Studio.assetsManager.Options.Profile = Enum.Parse<GameProfile>(CLIOptions.o_game.Value);
+                var gameArg = CLIOptions.o_game.Value;
+                Game selectedGame;
+                if (Enum.TryParse<GameProfile>(gameArg, true, out var profile) && Enum.IsDefined(profile))
+                {
+                    Studio.assetsManager.Options.Profile = profile;
+                    selectedGame = Studio.assetsManager.Options.GetGame();
+                }
+                else if (Enum.TryParse<GameType>(gameArg, true, out var gameType) && Enum.IsDefined(gameType))
+                {
+                    selectedGame = GameManager.GetGame(gameType);
+                    Studio.assetsManager.Options.Game = selectedGame;
+                }
+                else
+                {
+                    Console.Error.WriteLine("Unknown game: " + gameArg);
+                    Environment.ExitCode = 2;
+                    return;
+                }
+                if (selectedGame.Type.IsUnityCN())
+                    UnityCNManager.SetKey(CLIOptions.o_keyIndex.Value);
                 var sourceRoot = LegacyOptions.SourceRoot;
                 var cabPath = LegacyOptions.LoadCab ? LegacyOptions.MapPath("bin") : CLIOptions.o_dependencyMap.Value;
-                if (cabPath != null) Studio.assetsManager.Dependencies = DependencyMap.Load(cabPath, sourceRoot);
+                if (cabPath != null)
+                {
+                    Studio.assetsManager.Dependencies = DependencyMap.Load(cabPath, sourceRoot);
+                    if (cabPath.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+                        Studio.assetsManager.CabOffsets = CabMap.FromDependencyMap(cabPath, sourceRoot);
+                }
                 var indexPath = LegacyOptions.LoadAssets ? LegacyOptions.MapPath(LegacyOptions.MapFormat) : CLIOptions.o_assetMap.Value;
                 var index = indexPath == null ? null : AssetMap.Load(indexPath);
                 if (index != null && CLIOptions.inputPathList.Count == 1 && System.IO.Directory.Exists(CLIOptions.inputPathList[0]))

@@ -2,7 +2,7 @@
 
 The .NET 10 build adds these options to the upstream commands below:
 
-- `--game Normal|CODM|DBLegends|ExAstris|ShiningNikki|ArknightsEndfield|LoveAndDeepspace` selects an object layout before loading. See the project README for the limits of each layout.
+- `--game Normal|CODM|DBLegends|ExAstris|ShiningNikki|ArknightsEndfield|LoveAndDeepspace|GenshinImpact|HonkaiImpact3|ZenlessZoneZero|HonkaiStarRail|HonorOfKings` selects an object layout before loading and also maps to a matching decryptor. Any tStudio game name (`GI`, `GI_Pack`, `GI_CB2`, `BH3Pre`, `ZZZ_CB2`, `SR_CB2`, `UnityCN`, etc.) can be passed instead to select that decryptor with the Normal layout. `--key-index N` picks a UnityCN key from `Keys.json` when a UnityCN game is selected. See the project README for the limits of each layout and the unverified status of real game archives.
 - `--structured json` or `--structured xml` in export mode writes one directory per object and a manifest. Check each row's Status.
 - `--query "type=Texture2D;width=2048;-name=icon"` filters the parsed asset list; `text:` and `regex:` prefixes are supported too.
 - `--resource-index PATH` (legacy `--ai_file`) restores container names from a local asset_index JSON, OPBR ab_list.txt/TSV or a relative path list before filtering.

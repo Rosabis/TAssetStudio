@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace AssetStudio
 {
@@ -11,7 +13,9 @@ namespace AssetStudio
         BlocksAndDirectoryInfoCombined = 0x40,
         BlocksInfoAtTheEnd = 0x80,
         OldWebPluginCompatibility = 0x100,
-        BlockInfoNeedPaddingAtStart = 0x200
+        BlockInfoNeedPaddingAtStart = 0x200,
+        UnityCNEncryption = 0x400,
+        UnityCNEncryption2 = 0x1000
     }
 
     [Flags]
@@ -58,6 +62,44 @@ namespace AssetStudio
             public uint compressedBlocksInfoSize;
             public uint uncompressedBlocksInfoSize;
             public ArchiveFlags flags;
+            public TmskHeader extra;
+
+            public void WriteToStream(Stream stream, uint Padding = 14)
+            {
+                Span<byte> buffer = stackalloc byte[8];
+                stream.Write(Encoding.UTF8.GetBytes(signature));
+                stream.WriteByte(0);
+                BinaryPrimitives.WriteUInt32BigEndian(buffer, version);
+                stream.Write(buffer[..4]);
+                stream.Write(Encoding.UTF8.GetBytes(unityVersion));
+                stream.WriteByte(0);
+                stream.Write(Encoding.UTF8.GetBytes(unityRevision.FullVersion));
+                stream.WriteByte(0);
+                BinaryPrimitives.WriteInt64BigEndian(buffer, size);
+                stream.Write(buffer);
+                BinaryPrimitives.WriteUInt32BigEndian(buffer, compressedBlocksInfoSize);
+                stream.Write(buffer[..4]);
+                BinaryPrimitives.WriteUInt32BigEndian(buffer, uncompressedBlocksInfoSize);
+                stream.Write(buffer[..4]);
+                BinaryPrimitives.WriteUInt32BigEndian(buffer, (uint)flags);
+                stream.Write(buffer[..4]);
+                if (version >= 7)
+                {
+                    long currentPos = stream.Position;
+                    long pad = (16 - (currentPos % 16)) % 16;
+                    if (pad > 0)
+                        stream.Write(new byte[pad]);
+                }
+            }
+        }
+
+        public class TmskHeader : Header
+        {
+            public int c1;
+            public int c2;
+            public long rawFileSize;
+            public int rawCompressedBlockInfoSize;
+            public int rawUncompressedBlockInfoSize;
         }
 
         public class StorageBlock
@@ -78,10 +120,14 @@ namespace AssetStudio
         public Header m_Header;
         private StorageBlock[] m_BlocksInfo;
         private Node[] m_DirectoryInfo;
+        private readonly Game _game;
+        private IUnityCN UnityCN;
+        private bool HasBlockInfoNeedPaddingAtStart = true;
 
         public BundleFile(FileReader reader, AssetsManagerOptions studioOptions, bool isMultiBundle = false, bool useSharedStream = true)
         {
             _studioOptions = studioOptions;
+            _game = reader.Game ?? studioOptions.GetGame();
             _useSharedStream = useSharedStream;
             m_Header = new Header();
             m_Header.signature = reader.ReadStringToNull();
@@ -314,7 +360,13 @@ namespace AssetStudio
             {
                 blocksInfoBytes = reader.ReadBytes(compressedSize);
             }
-            
+
+            if (_game.Type.IsMhyGroup() && Mr0kUtils.IsMr0k(blocksInfoBytes))
+            {
+                Logger.Verbose("Header encrypted with mr0k, decrypting...");
+                blocksInfoBytes = Mr0kUtils.Decrypt(blocksInfoBytes.AsSpan(), (Mr0k)_game).ToArray();
+            }
+
             var customBlockInfoCompression = _studioOptions.GameSpecific.Bundles.CustomBlockInfoCompression;
             var compressionType = (CompressionType)(m_Header.flags & ArchiveFlags.CompressionTypeMask);
             if (customBlockInfoCompression == CompressionType.Auto)
@@ -493,6 +545,24 @@ namespace AssetStudio
                                 reader.AlignStream(16);
                             }
                             var compressedSpan = new ReadOnlySpan<byte>(sharedCompressedBuff, 0, compressedSize);
+
+                            // Game-specific block decryption (ported from tStudio).
+                            if (_game.Type.IsMhyGroup() && Mr0kUtils.IsMr0k(compressedSpan))
+                            {
+                                Logger.Verbose("Block encrypted with mr0k, decrypting...");
+                                var decrypted = Mr0kUtils.Decrypt(sharedCompressedBuff.AsSpan(0, compressedSize), (Mr0k)_game);
+                                decrypted.CopyTo(sharedCompressedBuff.AsSpan());
+                            }
+                            if (_game.Type.IsNetEase() && i == 0)
+                                NetEaseUtils.DecryptWithHeader(sharedCompressedBuff.AsSpan(0, compressedSize));
+                            if (_game.Type.IsArknightsEndfield() && i == 0)
+                                FairGuardUtils.Decrypt(sharedCompressedBuff.AsSpan(0, compressedSize));
+                            if (_game.Type.IsOPFP())
+                                OPFPUtils.Decrypt(sharedCompressedBuff.AsSpan(0, compressedSize), reader.FullPath);
+                            if (UnityCN != null && ((int)blockInfo.flags & 0x100) != 0)
+                                UnityCN.DecryptBlock(sharedCompressedBuff.AsSpan(0, compressedSize), compressedSize, i);
+
+                            compressedSpan = new ReadOnlySpan<byte>(sharedCompressedBuff, 0, compressedSize);
                             var uncompressedSpan = new Span<byte>(sharedUncompressedBuff, 0, uncompressedSize);
 
                             numWrite = BundleDecompressionHelper.DecompressBlock(compressionType, compressedSpan, uncompressedSpan, ref errorMsg);
@@ -537,13 +607,15 @@ namespace AssetStudio
                 return;
 
             var hasUnityCnFlag = false;
+            var oldFlagVersion = false;
             if (!unityVer.IsStripped)
             {
                 // https://issuetracker.unity3d.com/issues/files-within-assetbundles-do-not-start-on-aligned-boundaries-breaking-patching-on-nintendo-switch
-                if (unityVer < 2020
+                oldFlagVersion = unityVer < 2020
                     || unityVer.IsInRange(2020, (2020, 3, 34))
                     || unityVer.IsInRange(2021, (2021, 3, 2))
-                    || unityVer.IsInRange(2022, (2022, 1, 1)))
+                    || unityVer.IsInRange(2022, (2022, 1, 1));
+                if (oldFlagVersion)
                 {
                     hasUnityCnFlag = ((CnEncryptionFlags)m_Header.flags & CnEncryptionFlags.V1) != 0;
                 }
@@ -555,18 +627,12 @@ namespace AssetStudio
             if (!hasUnityCnFlag)
                 return;
 
-            var pos = reader.Position;
-            reader.Position += 70;
-            try
-            {
-                ReadBlocksInfoAndDirectory(reader, unityVer, silent: true);
-            }
-            catch (Exception)
-            {
-                reader.Position = pos;
-                return;
-            }
-            throw new NotSupportedException("Unsupported bundle file. UnityCN encryption was detected.");
+            Logger.Verbose("Attempting to decrypt file with UnityCN encryption");
+            if (_game.Type.IsGuiLongChao())
+                UnityCN = new UnityCNGuiLongChao(reader);
+            else
+                UnityCN = new UnityCN(reader);
+            HasBlockInfoNeedPaddingAtStart = !oldFlagVersion;
         }
 
         private bool IsUncompressedBundle => m_BlocksInfo.All(x => (CompressionType)(x.flags & StorageBlockFlags.CompressionTypeMask) == CompressionType.None);

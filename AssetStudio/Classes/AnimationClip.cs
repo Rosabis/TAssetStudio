@@ -787,6 +787,52 @@ namespace AssetStudio
         }
     }
 
+    public sealed class AclTransformTrackID
+    {
+        public uint rotation, position, scale;
+        public AclTransformTrackID(ObjectReader reader)
+        {
+            rotation = reader.ReadUInt32();
+            position = reader.ReadUInt32();
+            scale = reader.ReadUInt32();
+        }
+    }
+
+    // Legacy LoveAndDeepspace external ACL container. The compressed tracks need a
+    // native decoder that is not distributed here; bytes and ID maps are preserved
+    // so raw export keeps the data and conversion falls back safely.
+    public sealed class LnDACLClip
+    {
+        public uint curveCount;
+        public byte[] transformTracks;
+        public byte[] scalarTracks;
+        public List<AclTransformTrackID> transformIds = new();
+        public uint[] scalarIds;
+
+        public void Read(ObjectReader reader)
+        {
+            curveCount = reader.ReadUInt32();
+            uint transformSize = reader.ReadUInt32();
+            uint scalarSize = reader.ReadUInt32();
+            reader.ReadUInt32(); // aclTransformCount
+            reader.ReadUInt32(); // aclScalarCount
+            int transformBlocks = reader.ReadInt32();
+            if (transformBlocks < 0 || transformBlocks > reader.Remaining / 16 ||
+                transformSize > reader.Remaining)
+                throw new InvalidDataException("Invalid LoveAndDeepspace ACL track size.");
+            transformTracks = reader.ReadBytes(transformBlocks * 16);
+            int scalarBlocks = reader.ReadInt32();
+            if (scalarBlocks < 0 || scalarBlocks > reader.Remaining / 16 ||
+                scalarSize > reader.Remaining)
+                throw new InvalidDataException("Invalid LoveAndDeepspace ACL track size.");
+            scalarTracks = reader.ReadBytes(scalarBlocks * 16);
+            int count = reader.ReadInt32();
+            if (count < 0 || count > reader.Remaining / 12) throw new InvalidDataException("Invalid ACL track map.");
+            for (int i = 0; i < count; i++) transformIds.Add(new AclTransformTrackID(reader));
+            scalarIds = reader.ReadUInt32Array();
+        }
+    }
+
     public class Clip
     {
         public StreamedClip m_StreamedClip;
@@ -794,18 +840,21 @@ namespace AssetStudio
         public ConstantClip m_ConstantClip;
         public ValueArrayConstant m_Binding;
         public ACLClip m_ACLClip;
+        public LnDACLClip m_LnDACLClip;
 
         public Clip() { }
 
         internal static void ReadTrackTables(ObjectReader reader, int unit)
         {
+            // Read-only: counts are stored when possible; a decoder for these tracks
+            // is not distributed, so conversion continues without them.
             for (int i = 0; i < 4; i++)
             {
                 if (reader.Remaining < 4) throw new EndOfStreamException();
                 int count = reader.ReadInt32();
                 int stride = i < 2 ? unit : i == 2 ? 12 : 4;
                 if (count < 0 || count > reader.Remaining / stride) throw new InvalidDataException("Invalid animation track table.");
-                if (count != 0) throw new NotSupportedException("External ACL track data requires a separate decoder.");
+                reader.Position += (long)count * stride;
             }
         }
 
@@ -818,12 +867,11 @@ namespace AssetStudio
             {
                 m_ConstantClip = new ConstantClip(reader);
             }
+            LnDACLClip lndAcl = null;
             if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.LoveAndDeepspace)
             {
-                if (reader.Remaining < 20) throw new EndOfStreamException();
-                for (int i = 0; i < 5; i++)
-                    if (reader.ReadUInt32() != 0) throw new NotSupportedException("Compressed LoveAndDeepspace tracks cannot be converted.");
-                ReadTrackTables(reader, 16);
+                lndAcl = new LnDACLClip();
+                lndAcl.Read(reader);
             }
             if (version < (2018, 3)) //2018.3 down
             {
@@ -833,6 +881,7 @@ namespace AssetStudio
             {
                 m_ACLClip = new ACLClip(reader);
             }
+            m_LnDACLClip = lndAcl;
         }
 
         public AnimationClipBindingConstant ConvertValueArrayToGenericBinding()
@@ -1172,6 +1221,8 @@ namespace AssetStudio
         public List<AnimationEvent> m_Events;
         public byte[] m_AnimData;
         public StreamingInfo m_StreamingInfo;
+        // LoveAndDeepspace external ACL tracks (raw; no decoder distributed here).
+        public LnDACLClip m_LnDAclClip;
 
         public AnimationClip() { }
 

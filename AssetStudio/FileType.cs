@@ -1,4 +1,4 @@
-﻿namespace AssetStudio
+namespace AssetStudio
 {
     public enum FileType
     {
@@ -8,6 +8,12 @@
         ResourceFile,
         GZipFile,
         BrotliFile,
-        ZipFile
+        ZipFile,
+        BlkFile,
+        MhyFile,
+        BlbFile,
+        ENCRFile,
+        BlockFile,
+        FBAUFile
     }
 }

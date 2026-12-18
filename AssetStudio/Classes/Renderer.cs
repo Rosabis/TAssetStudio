@@ -27,8 +27,20 @@ namespace AssetStudio
 
         protected Renderer() { }
 
+        private bool newHeader;
+        private static bool CheckHeader(ObjectReader reader, int offset)
+        {
+            var pos = reader.Position;
+            short value = 0;
+            while (value != -1 && reader.Position <= pos + offset) value = reader.ReadInt16();
+            bool result = reader.Position - pos == offset;
+            reader.Position = pos;
+            return result;
+        }
+
         protected Renderer(ObjectReader reader) : base(reader)
         {
+            var renderProfile = reader.assetsFile.assetsManager.Options.Profile;
             if (version < 5) //5.0 down
             {
                 if (version >= (1, 5))
@@ -49,10 +61,12 @@ namespace AssetStudio
             {
                 if (version >= (5, 4)) //5.4 and up
                 {
+                    if (renderProfile.IsGIGroup()) newHeader = CheckHeader(reader, 0x1A);
+                    if (renderProfile.IsBH3()) newHeader = CheckHeader(reader, 0x12);
                     m_Enabled = reader.ReadBoolean();
                     var m_CastShadows = reader.ReadByte();
                     var m_ReceiveShadows = reader.ReadByte();
-                    if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.CODM)
+                    if (renderProfile == GameProfile.CODM)
                     {
                         reader.ReadByte(); // m_ReceiveNoSSShadows
                         reader.ReadByte(); // m_DynamicShadows
@@ -60,6 +74,34 @@ namespace AssetStudio
                     if (version >= (2017, 2)) //2017.2 and up
                     {
                         var m_DynamicOccludee = reader.ReadByte();
+                    }
+                    if (renderProfile.IsBH3())
+                    {
+                        reader.ReadByte(); // m_AllowHalfResolution
+                        reader.ReadByte(); // m_EnableGpuQuery
+                    }
+                    if (renderProfile.IsGIGroup())
+                    {
+                        reader.ReadByte(); // m_ReceiveDecals
+                        reader.ReadByte(); // m_EnableShadowCulling
+                        reader.ReadByte(); // m_EnableGpuQuery
+                        reader.ReadByte(); // m_AllowHalfResolution
+                        reader.ReadByte(); // m_IsRainOccluder
+                        reader.ReadByte(); // m_IsDynamicAOOccluder
+                        if (renderProfile == GameProfile.GenshinImpact)
+                        {
+                            reader.ReadByte(); // HQ dynamic AO
+                            reader.ReadByte(); // cloud object
+                            reader.ReadByte(); // interior volume
+                            if (newHeader)
+                            {
+                                reader.ReadByte(); reader.ReadByte(); reader.ReadByte();
+                            }
+                            else
+                            {
+                                reader.ReadByte(); // use tessellation
+                            }
+                        }
                     }
                     if (version >= 2021) //2021.1 and up
                     {
@@ -78,7 +120,7 @@ namespace AssetStudio
                     {
                         var m_RayTracingMode = reader.ReadByte();
                     }
-                    if (version >= 2020) //2020.1 and up
+                    if (version >= 2020 && renderProfile != GameProfile.ZenlessZoneZero) //2020.1 and up
                     {
                         var m_RayTraceProcedural = reader.ReadByte();
                     }
@@ -119,6 +161,7 @@ namespace AssetStudio
                         reader.AlignStream();
                         var m_MeshLodSelectionBias = reader.ReadSingle();
                     }
+                    if (renderProfile.IsGIGroup()) reader.ReadByte(); // m_MeshShowQuality
                 }
                 else
                 {
@@ -129,7 +172,7 @@ namespace AssetStudio
                     reader.AlignStream();
                 }
 
-                if (version >= 2018) //2018 and up
+                if (version >= 2018 || version >= 5 && renderProfile.IsBH3() && newHeader) //2018 and up
                 {
                     var m_RenderingLayerMask = reader.ReadUInt32();
                 }
@@ -151,6 +194,12 @@ namespace AssetStudio
             if (version >= 5 && reader.assetsFile.assetsManager.Options.Profile != GameProfile.CODM)
             {
                 var m_LightmapTilingOffsetDynamic = reader.ReadVector4();
+            }
+
+            if (renderProfile.IsGIGroup())
+            {
+                reader.ReadSingle(); // view distance ratio
+                reader.ReadSingle(); // shader lod distance ratio
             }
 
             var m_MaterialsSize = reader.ReadInt32();
@@ -182,6 +231,8 @@ namespace AssetStudio
 
                 var m_StaticBatchRoot = new PPtr<Transform>(reader);
             }
+
+            if (renderProfile.IsGIGroup()) reader.ReadInt32(); // m_MatLayers
 
             if (version >= (5, 4)) //5.4 and up
             {
@@ -221,6 +272,21 @@ namespace AssetStudio
 
                 var m_SortingOrder = reader.ReadInt16();
                 reader.AlignStream();
+                if (renderProfile == GameProfile.LoveAndDeepspace &&
+                    (serializedType.MatchHex("452B962AFB9E0E6E86A3CB4017CFDB79") ||
+                     serializedType.MatchHex("0442BB7C00A4467611FB547EC15733")))
+                {
+                    _ = new PPtr<Object>(reader); // RuntimeVirtualTexture
+                }
+                if (renderProfile.IsGIGroup() || renderProfile.IsBH3())
+                {
+                    reader.ReadBoolean(); // m_UseHighestMip
+                    reader.AlignStream();
+                }
+                if (renderProfile.IsSR())
+                {
+                    reader.ReadUInt32(); // RenderFlag
+                }
             }
 
             if (version >= (6000, 3) || version >= 6000 && reader.assetsFile.assetsManager.Options.Profile == GameProfile.DBLegends)

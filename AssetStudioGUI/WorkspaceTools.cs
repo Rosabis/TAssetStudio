@@ -86,6 +86,8 @@ partial class AssetStudioGUIForm
             using var folder = new FolderBrowserDialog { Description = Local("Select the source root", "请选择资源根目录") };
             if (dialog.ShowDialog(this) == DialogResult.OK && folder.ShowDialog(this) == DialogResult.OK)
                 assetsManager.Dependencies = DependencyMap.Load(dialog.FileName, folder.SelectedPath);
+            if (dialog.FileName.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+                assetsManager.CabOffsets = CabMap.FromDependencyMap(dialog.FileName, folder.SelectedPath);
         });
         Command(tools, "Asset browser…", BrowseMap);
         tools.Add("Scan folder for maps…", null, async (_, _) =>

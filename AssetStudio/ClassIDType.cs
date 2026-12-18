@@ -411,6 +411,7 @@ namespace AssetStudio
         Tilemap = 1839735485,
         PackageManifest = 1896753125,
         PackageManifestImporter = 1896753126,
+        IndexObject = 1210,
         RoslynAnalyzerConfigImporter = 1903396204,
         UIRenderer = 1931382933,
         PanelRenderer = 1931382934,

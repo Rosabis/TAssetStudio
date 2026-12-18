@@ -259,6 +259,15 @@ namespace AssetStudioCLI
                                 }
                             }
                             break;
+                        case IndexObject m_IndexObject:
+                            foreach (var index in m_IndexObject.AssetMap)
+                            {
+                                if (index.Value.Object.TryGet(out var obj))
+                                {
+                                    containers[obj] = index.Key;
+                                }
+                            }
+                            break;
                         case Texture2D m_Texture2D:
                             if (!string.IsNullOrEmpty(m_Texture2D.m_StreamData?.path))
                                 assetItem.FullSize = asset.byteSize + m_Texture2D.m_StreamData.size;

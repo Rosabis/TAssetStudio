@@ -22,5 +22,22 @@ namespace AssetStudio
             var typeHash = System.IO.Hashing.XxHash3.HashToUInt64(m_OldTypeHash);
             return hashes.Any(x => x == typeHash);
         }
+
+        // Legacy game layouts identify serialized types by the raw 16-byte hash.
+        public bool MatchHex(params string[] hashes)
+        {
+            if (m_OldTypeHash == null) return false;
+            var hex = System.Convert.ToHexString(m_OldTypeHash);
+            return hashes.Any(x => x == hex);
+        }
+    }
+
+    public static class GameLayout
+    {
+        public static bool IsGIGroup(this GameProfile p) => p == GameProfile.GenshinImpact;
+        public static bool IsBH3(this GameProfile p) => p == GameProfile.HonkaiImpact3;
+        public static bool IsZZZ(this GameProfile p) => p == GameProfile.ZenlessZoneZero;
+        public static bool IsSR(this GameProfile profile) => profile == GameProfile.HonkaiStarRail;
+        public static bool IsTCT(this GameProfile p) => p == GameProfile.HonorOfKings;
     }
 }

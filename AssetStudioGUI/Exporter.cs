@@ -403,6 +403,7 @@ namespace AssetStudioGUI
                     if (!TryExportFile(exportPath, item, ".anim", out var animPath)) return false;
                     File.WriteAllText(animPath, yaml);
                     return true;
+                case ClassIDType.IndexObject:
                 case ClassIDType.PrefabInstance:
                 case ClassIDType.Tilemap:
                 case ClassIDType.Grid:
