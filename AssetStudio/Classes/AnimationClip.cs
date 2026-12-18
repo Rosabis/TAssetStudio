@@ -670,6 +670,57 @@ namespace AssetStudio
             m_SampleRate = reader.ReadSingle();
             m_BeginTime = reader.ReadSingle();
             m_SampleArray = reader.ReadSingleArray();
+            var profile = reader.assetsFile.assetsManager.Options.Profile;
+            if (profile == GameProfile.ExAstris || profile == GameProfile.ArknightsEndfield)
+                ReadPackedSamples(reader, profile == GameProfile.ExAstris);
+        }
+
+        private void ReadPackedSamples(ObjectReader reader, bool exAstris)
+        {
+            byte[] Payload()
+            {
+                int size = reader.ReadInt32();
+                if (size < 0 || size > reader.Remaining || size > 128 * 1024 * 1024) throw new InvalidDataException("Invalid dense clip payload.");
+                var bytes = reader.ReadBytes(size);
+                reader.AlignStream();
+                if (bytes.Length != size || reader.Remaining < 0) throw new EndOfStreamException();
+                return bytes;
+            }
+            int bits = reader.ReadInt32();
+            var packed = exAstris ? null : Payload();
+            if (reader.Remaining < (exAstris ? 40 : 32)) throw new EndOfStreamException();
+            float[] factors = new float[5];
+            void ReadFactors()
+            {
+                factors[0] = reader.ReadSingle();
+                factors[1] = 1;
+                for (int i = 2; i < factors.Length; i++) factors[i] = reader.ReadSingle();
+            }
+            if (!exAstris) ReadFactors();
+            var counts = new uint[5];
+            long used = 0;
+            for (int i = 0; i < 4; i++) used += counts[i] = reader.ReadUInt32();
+            uint generic = exAstris ? reader.ReadUInt32() : 0;
+            if (exAstris) { ReadFactors(); packed = Payload(); }
+            if (bits == 0 || m_SampleArray.Length > 0) return;
+            if (generic != 0 || bits < 8 || bits > 32 || bits % 8 != 0 || used > m_CurveCount || m_FrameCount < 0)
+                throw new InvalidDataException("Unsupported packed curve layout.");
+            counts[4] = m_CurveCount - (uint)used;
+            int width = bits / 8;
+            long samples = (long)m_FrameCount * m_CurveCount;
+            if (samples > 32000000 || samples * width != packed.Length) throw new InvalidDataException("Invalid packed sample count.");
+            if (samples == 0) return;
+            m_SampleArray = new float[samples];
+            double max = (1L << bits) - 1;
+            int pos = 0, output = 0;
+            for (int frame = 0; frame < m_FrameCount; frame++)
+                for (int group = 0; group < counts.Length; group++)
+                    for (int i = 0; i < counts[group]; i++)
+                    {
+                        uint raw = 0;
+                        for (int j = 0; j < width; j++) raw |= (uint)packed[pos++] << (8 * j);
+                        m_SampleArray[output++] = (float)((2 * (raw / max) - 1) * factors[group]);
+                    }
         }
     }
 
@@ -746,6 +797,18 @@ namespace AssetStudio
 
         public Clip() { }
 
+        internal static void ReadTrackTables(ObjectReader reader, int unit)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                if (reader.Remaining < 4) throw new EndOfStreamException();
+                int count = reader.ReadInt32();
+                int stride = i < 2 ? unit : i == 2 ? 12 : 4;
+                if (count < 0 || count > reader.Remaining / stride) throw new InvalidDataException("Invalid animation track table.");
+                if (count != 0) throw new NotSupportedException("External ACL track data requires a separate decoder.");
+            }
+        }
+
         public Clip(ObjectReader reader)
         {
             var version = reader.version;
@@ -754,6 +817,13 @@ namespace AssetStudio
             if (version >= (4, 3)) //4.3 and up
             {
                 m_ConstantClip = new ConstantClip(reader);
+            }
+            if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.LoveAndDeepspace)
+            {
+                if (reader.Remaining < 20) throw new EndOfStreamException();
+                for (int i = 0; i < 5; i++)
+                    if (reader.ReadUInt32() != 0) throw new NotSupportedException("Compressed LoveAndDeepspace tracks cannot be converted.");
+                ReadTrackTables(reader, 16);
             }
             if (version < (2018, 3)) //2018.3 down
             {
@@ -861,15 +931,19 @@ namespace AssetStudio
         public ClipMuscleConstant(ObjectReader reader)
         {
             var version = reader.version;
-            m_DeltaPose = new HumanPose(reader);
+            bool compactPose = reader.assetsFile.assetsManager.Options.Profile == GameProfile.LoveAndDeepspace;
+            if (!compactPose) m_DeltaPose = new HumanPose(reader);
             m_StartX = new xform(reader);
             if (version >= (5, 5)) //5.5 and up
             {
                 m_StopX = new xform(reader);
             }
-            m_LeftFootStartX = new xform(reader);
-            m_RightFootStartX = new xform(reader);
-            if (version < 5)//5.0 down
+            if (!compactPose)
+            {
+                m_LeftFootStartX = new xform(reader);
+                m_RightFootStartX = new xform(reader);
+            }
+            if (!compactPose && version < 5)//5.0 down
             {
                 m_MotionStartX = new xform(reader);
                 m_MotionStopX = new xform(reader);
@@ -1194,6 +1268,11 @@ namespace AssetStudio
             }
             if (version >= (2, 6)) //2.6 and up
             {
+                if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.LoveAndDeepspace)
+                {
+                    reader.AlignStream();
+                    Clip.ReadTrackTables(reader, 1);
+                }
                 m_Compressed = reader.ReadBoolean();
                 if (version >= (4, 3)) //4.3 and up
                 {
@@ -1216,6 +1295,7 @@ namespace AssetStudio
                     m_CompressedRotationCurves.Add(new CompressedAnimationCurve(reader));
                 }
             }
+            if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.ExAstris) reader.ReadInt32(); // compression type
             if (!version.IsTuanjie)
             {
                 if (version >= (5, 3)) //5.3 and up
@@ -1253,6 +1333,7 @@ namespace AssetStudio
             if (version >= (2, 6)) //2.6 and up
             {
                 m_WrapMode = reader.ReadInt32();
+                if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.ArknightsEndfield) reader.ReadInt32(); // compression type
             }
             if (version >= (3, 4)) //3.4 and up
             {

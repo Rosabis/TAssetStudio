@@ -145,6 +145,7 @@ namespace AssetStudioCLI.Options
 #if NET10_0_OR_GREATER
         public static Option<string> o_structured;
         public static Option<string> o_typeTrees;
+        public static Option<string> o_resourceIndex;
         public static Option<string> o_game;
         public static Option<string> o_query;
         public static Option<string> o_dependencyMap;
@@ -632,7 +633,7 @@ namespace AssetStudioCLI.Options
                 optionHelpGroup: HelpGroups.Advanced
             );
 #if NET10_0_OR_GREATER
-            o_game = new GroupedOption<string>("Normal", "--game <profile>", "Object layouts: Normal, CODM, DBLegends, ExAstris, ShiningNikki.\n", "--game CODM\n", HelpGroups.Advanced);
+            o_game = new GroupedOption<string>("Normal", "--game <profile>", "Object layouts: Normal, CODM, DBLegends, ExAstris, ShiningNikki, ArknightsEndfield, LoveAndDeepspace.\n", "--game CODM\n", HelpGroups.Advanced);
             o_query = new GroupedOption<string>(null, "--query <expression>", "Filter exportable assets using field=value terms, text: or regex:.\n", "--query \"type=Texture2D;width=2048;-name=icon\"\n", HelpGroups.Advanced);
             o_dependencyMap = new GroupedOption<string>(null, "--dependency-map <path>", "Resolve loaded file references with a local bundle index.\n", "--dependency-map dependencies.json\n", HelpGroups.Advanced);
             o_saveDependencyMap = new GroupedOption<string>(null, "--save-dependency-map <path>", "Save a new bundle index after loading.\n", "--save-dependency-map dependencies.json\n", HelpGroups.Advanced);
@@ -640,6 +641,7 @@ namespace AssetStudioCLI.Options
             o_assetMap = new GroupedOption<string>(null, "--asset-map <path>", "Select objects listed in an existing map.\n", "--asset-map assets.map\n", HelpGroups.Advanced);
             o_structured = new GroupedOption<string>(null, "--structured <json|xml>", "Export separate asset folders with a manifest.\n", "--structured json\n", HelpGroups.Advanced);
             o_typeTrees = new GroupedOption<string>(null, "--type-trees <path>", "Read a saved type tree catalog before loading.\n", "--type-trees catalog.json\n", HelpGroups.Advanced);
+            o_resourceIndex = new GroupedOption<string>(null, "--resource-index <path>", "Restore container names from a local JSON, TSV or path list.\n", "--resource-index asset_index.json\n", HelpGroups.Advanced);
 #endif
             o_stripPathPrefix = new GroupedOption<string>
             (
@@ -1433,6 +1435,7 @@ namespace AssetStudioCLI.Options
                             }
                             o_structured.Value = format;
                             break;
+                        case "--resource-index": o_resourceIndex.Value = value; break;
                         case "--type-trees":
                             o_typeTrees.Value = value;
                             break;

@@ -118,12 +118,18 @@ partial class AssetStudioGUIForm
             {
                 using FileDialog dialog = save ? new SaveFileDialog() : new OpenFileDialog();
                 dialog.Title = title;
-                dialog.Filter = "JSON (*.json)|*.json";
+                dialog.Filter = title == "Load resource index" ? "Resource index|*.json;*.txt;*.tsv" : "JSON (*.json)|*.json";
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 try { run(dialog.FileName); }
                 catch (Exception ex) { MessageBox.Show(this, ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Error); }
             });
         }
+        Add("Load resource index", false, path =>
+        {
+            assetsManager.Options.ResourceIndex = ResourceIndex.Load(path);
+            StatusStripUpdate(Local("Reload assets to restore paths.", "重新加载资源以恢复路径。"));
+        });
+        miscToolStripMenuItem.DropDownItems.Add("Disable resource index", null, (_, _) => assetsManager.Options.ResourceIndex = null);
         Add("Save dependency index", true, path =>
         {
             DependencyMap.Save(path, assetsManager.AssetsFileList);

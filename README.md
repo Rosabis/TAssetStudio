@@ -12,13 +12,21 @@
 
 - **Options → 简体中文 / Chinese**：切换菜单、资源列表和设置窗口的主要标签。将文件、文件夹作为参数传给 TAssetStudioGUI.exe 可直接打开。**Tools → Open preview window** 单独显示当前图片、文本、字体、可转 WAV 的音频或网格。
 - 资源列表选择 Include 模式后，可输入 `query:type=Texture2D;width=2048;format=ASTC;-name=icon`。字段有 name、type、source、container、format、id、width、height、minsize、maxsize。用 `text:`、`regex:` 或 `-regex:` 切换字面、正则、排除查询。没有前缀时沿用 Mod 的搜索方式。
-- 加载前在 **Options → Game profile** 选对象布局。Normal 使用上游解析；CODM 补充纹理流字段和渲染器字段，DBLegends 补充 Unity 6 渲染器布局；ExAstris 只补充采样器和网格字段，ShiningNikki 只补充变形数据。以上不是完整游戏格式支持。原始类型树可用并启用时优先使用。没有移植整个旧项目的专用文件加载器或内置密钥。
+- 加载前在 **Options → Game profile** 选对象布局。Normal 使用上游解析；CODM 补充纹理流字段和渲染器字段，DBLegends 补充 Unity 6 渲染器布局；ExAstris 补充采样器、网格及部分定长压缩动画，ShiningNikki 补充变形数据。ArknightsEndfield 补充渲染器、碰撞网格字段和部分定长动画，LoveAndDeepspace 支持紧凑变形顶点及无外部压缩轨道的动画布局。专用压缩轨道不能解码时保留原始动画对象。以上不是完整游戏格式支持。原始类型树可用并启用时优先使用。没有移植整个旧项目的专用文件加载器或内置密钥。
 - **Model**：勾选场景根节点后导出静态 OBJ、MTL 和纹理；需要动画仍用 FBX。**Repair skin bind poses** 默认关闭，开启后重新转换模型。模型预览用 Ctrl+S 切换材质、顶点色和素色，Ctrl+W 切换线框，Ctrl+N 切换法线。
 - **Export to Blender** 需要在 Blender 5.3+ 安装随包提供的 `GUI/Resources/assetstudio_bridge.zip`，保持对象模式。该扩展含独立许可，材质匹配以 Rust 游戏为主。两端可通过 ASSETSTUDIO_BLENDER_BRIDGE 指定共享目录。
 - **Export**：结构化 JSON / XML 导出会创建独立目录、对象子目录和含源路径与输出状态的清单。明日方舟 Spine、立绘与场景光照贴图依赖已加载的脚本字段、类型树和关联纹理。PrefabInstance、Tilemap、Grid、VisualEffect、VFXManager、VisualEffectAsset 优先按类型树导出，否则尝试紧凑布局；无法识别时保留原始对象。
 - **Tools**：保存或加载类型树、比较序列化对象 SHA-256、保存或加载依赖索引。新 JSON 依赖索引应保存在输入文件的共同上级目录，只记录相对路径，并非旧版二进制 CAB 索引。哈希不涵盖外部流。启用外部数据后重新加载文件。更新检查读取 Actions 产物中的 build-info.json；启动检查默认关闭。
 - **Export → Save serialized file as… / Replace raw object and save as…**：只写入新文件。支持序列化版本 9–22，不重建 AssetBundle、不改外部流。替换数据必须为兼容布局与字节序的完整对象。
 - 插件 DLL 必须显式选择并确认，插件会在程序中执行；旧插件可能需要针对本项目重新编译。可选择安装旧版支持的 Lua 工具包，转换失败或缺少工具时保留原始字节。HPF 依赖 Windows x64 的闭源 HpfSys.dll；发布前应核对第三方二进制的分发许可。
+
+## 资源路径恢复
+
+**工具 → 加载资源路径索引** 选择本地文件，重新加载后生效；命令行使用 `--resource-index 文件` 或旧参数 `--ai_file 文件`。这里只补充资源的 Container，不移动文件，也不改变资源包读取方式。
+
+- asset_index JSON：按数字资源包文件名及 Container 的 32 位路径哈希匹配 Assets、SubAssets。
+- OPBR 的 ab_list.txt 或 TSV：按文件名匹配原始名称；其他 TXT 视作每行一个相对路径。仅补充空 Container，冲突时不猜测。上限 64 MiB。
+- HPF 批量解压等待完成回调后再处理下一份。DLL 返回后 30 分钟未收到完成回调会提示超时；这不代表原生任务已停止。
 
 ## 索引和资源浏览器
 

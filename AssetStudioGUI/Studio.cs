@@ -272,6 +272,9 @@ namespace AssetStudioGUI
                             exportable = true;
                             break;
 #if NET10_0_OR_GREATER
+                        case Object raw when raw.type == ClassIDType.AnimationClip && raw.GetType() == typeof(Object):
+                            exportable = true;
+                            break;
                         case Object obj when obj.type is ClassIDType.PrefabInstance or ClassIDType.Tilemap or ClassIDType.Grid or ClassIDType.VisualEffect or ClassIDType.VFXManager or ClassIDType.VisualEffectAsset:
                             if (obj is NamedObject named) assetItem.Text = named.m_Name;
                             exportable = true;
@@ -390,13 +393,17 @@ namespace AssetStudioGUI
             {
                 if (pptr.TryGet(out var obj))
                 {
+#if NET10_0_OR_GREATER
+                    objectAssetItemDic[obj].Container = assetsManager.Options.ResolveContainer(obj.assetsFile, container);
+#else
                     objectAssetItemDic[obj].Container = container;
+#endif
                     switch (obj)
                     {
                         case GameObject m_GameObject:
                             if (m_GameObject.CubismModel != null)
                             {
-                                m_GameObject.CubismModel.Container = container;
+                                m_GameObject.CubismModel.Container = objectAssetItemDic[obj].Container;
                             }
                             break;
                         case AnimationClip _:
@@ -428,6 +435,9 @@ namespace AssetStudioGUI
             }
             foreach (var tmp in exportableAssets)
             {
+#if NET10_0_OR_GREATER
+                if (string.IsNullOrEmpty(tmp.Container)) tmp.Container = assetsManager.Options.ResolveContainer(tmp.SourceFile, tmp.Container);
+#endif
                 tmp.SetSubItems();
             }
             containers.Clear();

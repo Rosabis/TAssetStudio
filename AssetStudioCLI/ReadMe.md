@@ -2,9 +2,10 @@
 
 The .NET 10 build adds these options to the upstream commands below:
 
-- `--game Normal|CODM|DBLegends|ExAstris|ShiningNikki` selects an object layout before loading. See the project README for the limits of each layout.
+- `--game Normal|CODM|DBLegends|ExAstris|ShiningNikki|ArknightsEndfield|LoveAndDeepspace` selects an object layout before loading. See the project README for the limits of each layout.
 - `--structured json` or `--structured xml` in export mode writes one directory per object and a manifest. Check each row's Status.
 - `--query "type=Texture2D;width=2048;-name=icon"` filters the parsed asset list; `text:` and `regex:` prefixes are supported too.
+- `--resource-index PATH` (legacy `--ai_file`) restores container names from a local asset_index JSON, OPBR ab_list.txt/TSV or a relative path list before filtering.
 - `--type-trees catalog.json` loads a saved type catalog before parsing.
 - `--save-dependency-map dependencies.json` creates a relative file index. Save this under a common parent of all sources. `--dependency-map dependencies.json` uses it for subsequent loads.
 - `-m obj` exports static scene roots with world coordinates, material files and numbered textures. Use FBX for animations.

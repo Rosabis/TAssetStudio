@@ -278,6 +278,8 @@ partial class AssetStudioGUIForm
         ["Parsing mode"] = "解析方式",
         ["Tools"] = "工具",
         ["Save dependency index"] = "保存依赖索引",
+        ["Load resource index"] = "加载资源路径索引",
+        ["Disable resource index"] = "停用资源路径索引",
         ["Load dependency index"] = "加载依赖索引",
         ["Disable dependency index"] = "禁用依赖索引",
         ["Repair skin bind poses"] = "修复蒙皮绑定姿势",

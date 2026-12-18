@@ -4,11 +4,16 @@ using System;
 
 namespace AssetStudio
 {
-    public enum GameProfile { Normal, CODM, DBLegends, ExAstris, ShiningNikki }
+    public enum GameProfile { Normal, CODM, DBLegends, ExAstris, ShiningNikki, ArknightsEndfield, LoveAndDeepspace }
 
     public class AssetsManagerOptions
     {
         public GameProfile Profile { get; set; }
+#if NET10_0_OR_GREATER
+        public ResourceIndex ResourceIndex { get; set; }
+        public string ResolveContainer(SerializedFile file, string container) =>
+            ResourceIndex?.Resolve(file.originalPath ?? file.fullName, container) ?? container;
+#endif
         public readonly GameSpecificOptions GameSpecific = new GameSpecificOptions();
 
         public bool ParseByTypeTree { get; set; } = true;

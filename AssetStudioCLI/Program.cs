@@ -55,6 +55,7 @@ namespace AssetStudioCLI
                     if (paths.Any(path => !System.IO.File.Exists(path))) throw new System.IO.IOException("Missing mapped source.");
                     CLIOptions.inputPathList = paths;
                 }
+                if (CLIOptions.o_resourceIndex.Value != null) Studio.assetsManager.Options.ResourceIndex = ResourceIndex.Load(CLIOptions.o_resourceIndex.Value);
                 if (CLIOptions.o_typeTrees.Value != null) TypeTreeCatalog.Load(CLIOptions.o_typeTrees.Value);
 #endif
                 if (CLIOptions.o_workMode.Value == WorkMode.Extract)

@@ -64,6 +64,12 @@ namespace AssetStudio
                     if (version >= 2021) //2021.1 and up
                     {
                         var m_StaticShadowCaster = reader.ReadByte();
+                        if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.ArknightsEndfield)
+                        {
+                            reader.ReadByte(); // realtime shadow caster
+                            reader.ReadByte(); // submesh mode
+                            reader.ReadByte(); // character index
+                        }
                     }
                     var m_MotionVectors = reader.ReadByte();
                     var m_LightProbeUsage = reader.ReadByte();

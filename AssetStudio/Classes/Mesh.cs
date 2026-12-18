@@ -361,6 +361,7 @@ namespace AssetStudio
         public Vector3 tangent;
         public uint index;
 
+        internal BlendShapeVertex() { }
         public BlendShapeVertex(ObjectReader reader)
         {
             vertex = reader.ReadVector3();
@@ -394,7 +395,7 @@ namespace AssetStudio
             }
             hasNormals = reader.ReadBoolean();
             hasTangents = reader.ReadBoolean();
-            if (version >= (4, 3)) //4.3 and up
+            if (version >= (4, 3) && reader.assetsFile.assetsManager.Options.Profile != GameProfile.LoveAndDeepspace)
             {
                 reader.AlignStream();
             }
@@ -424,6 +425,41 @@ namespace AssetStudio
         public List<MeshBlendShapeChannel> channels;
         public float[] fullWeights;
 
+        private void ReadPackedVertices(ObjectReader reader)
+        {
+            int size = reader.ReadInt32();
+            if (size == 0) return;
+            if (size < 0 || size > reader.Remaining || size % 4 != 0) throw new System.IO.InvalidDataException("Invalid packed vertex size.");
+            long start = reader.Position, end = start + size;
+            var packed = new List<BlendShapeVertex>(vertices);
+            var offsets = new Dictionary<uint, uint>();
+            foreach (var shape in shapes) offsets[shape.firstVertex] = uint.MaxValue;
+            while (reader.Position < end)
+            {
+                uint offset = (uint)(reader.Position - start);
+                if (offsets.ContainsKey(offset)) offsets[offset] = (uint)packed.Count;
+                uint value = reader.ReadUInt32(), flags = value >> 29;
+                var vectors = (flags & 1) + ((flags >> 1) & 1) + (flags >> 2);
+                if (reader.Position + vectors * 12 > end || packed.Count >= 4000000) throw new System.IO.InvalidDataException("Invalid packed vertex.");
+                packed.Add(new BlendShapeVertex
+                {
+                    index = value & 0x0FFFFFFF,
+                    vertex = (flags & 4) != 0 ? reader.ReadVector3() : default,
+                    normal = (flags & 2) != 0 ? reader.ReadVector3() : default,
+                    tangent = (flags & 1) != 0 ? reader.ReadVector3() : default
+                });
+            }
+            foreach (var shape in shapes)
+            {
+                var first = offsets[shape.firstVertex];
+                if (shape.vertexCount == 0 && shape.firstVertex == size) first = (uint)packed.Count;
+                if (first > packed.Count || shape.vertexCount > packed.Count - first) throw new System.IO.InvalidDataException("Invalid shape range.");
+                shape.firstVertex = first;
+            }
+            vertices = packed.ToArray();
+            reader.AlignStream();
+        }
+
         public BlendShapeData(ObjectReader reader)
         {
             var version = reader.version;
@@ -445,6 +481,8 @@ namespace AssetStudio
                     shapes.Add(new MeshBlendShape(reader));
                 }
 
+                var profile = reader.assetsFile.assetsManager.Options.Profile;
+                if (profile == GameProfile.LoveAndDeepspace) reader.AlignStream();
                 int numChannels = reader.ReadInt32();
                 channels = new List<MeshBlendShapeChannel>();
                 for (var i = 0; i < numChannels; i++)
@@ -453,7 +491,8 @@ namespace AssetStudio
                 }
 
                 fullWeights = reader.ReadSingleArray();
-                if (version >= 2019 && reader.assetsFile.assetsManager.Options.Profile == GameProfile.ShiningNikki)
+                if (profile == GameProfile.LoveAndDeepspace) ReadPackedVertices(reader);
+                if (version >= 2019 && profile == GameProfile.ShiningNikki)
                 {
                     var size = reader.ReadInt32();
                     if (size < 0 || size > reader.Remaining) throw new System.IO.InvalidDataException("Invalid blend-shape data size.");
@@ -555,6 +594,7 @@ namespace AssetStudio
         private bool m_HasVirtualGeometryMesh;
         private VertexData m_VertexData;
         private CompressedMesh m_CompressedMesh;
+        private bool collisionMeshBaked;
         private StreamingInfo m_StreamData;
 
         public List<uint> m_Indices = new List<uint>();
@@ -632,6 +672,12 @@ namespace AssetStudio
                     var m_IsReadable = reader.ReadBoolean();
                     var m_KeepVertices = reader.ReadBoolean();
                     var m_KeepIndices = reader.ReadBoolean();
+                    if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.ArknightsEndfield)
+                    {
+                        reader.ReadBoolean(); // collision only
+                        collisionMeshBaked = reader.ReadBoolean();
+                        reader.ReadBoolean(); // convex
+                    }
                 }
                 reader.AlignStream();
 
@@ -754,7 +800,7 @@ namespace AssetStudio
 
             if (version >= (2, 6)) //2.6.0 and later
             {
-                m_CompressedMesh = new CompressedMesh(reader);
+                if (!collisionMeshBaked) m_CompressedMesh = new CompressedMesh(reader);
             }
 
             reader.Position += 24; //AABB m_LocalAABB
@@ -811,6 +857,7 @@ namespace AssetStudio
                 var m_MeshMetrics = new float[2];
                 m_MeshMetrics[0] = reader.ReadSingle();
                 m_MeshMetrics[1] = reader.ReadSingle();
+                if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.ArknightsEndfield) reader.ReadSingle();
             }
 
             if (version >= (2018, 3)) //2018.3 and up
@@ -881,6 +928,7 @@ namespace AssetStudio
 
                 if (version >= (2, 6)) //2.6.0 and later
                 {
+                    if (collisionMeshBaked) { isLoaded = true; return; }
                     DecompressCompressedMesh();
                 }
 

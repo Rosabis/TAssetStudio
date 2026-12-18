@@ -26,7 +26,9 @@ internal static class SerializationChecks
                 {
                     CheckGameLayout(file, GameProfile.CODM);
                     CheckGameLayout(file, GameProfile.DBLegends);
+                    CheckGameLayout(file, GameProfile.ArknightsEndfield);
                     CheckProfileFields(file);
+                    CheckP2(directory.FullName);
                     CheckWorkspace(directory.FullName);
                     CheckCatalog(directory.FullName);
                     ModelCheck.Check(directory.FullName);
@@ -198,6 +200,74 @@ internal static class SerializationChecks
         buffer.Position = 0;
         _ = new BlendShapeData(Read());
         if (buffer.Position != 24) throw new Exception("ShiningNikki blend-shape mismatch");
+        buffer.SetLength(0);
+        file.assetsManager.Options.Profile = GameProfile.LoveAndDeepspace;
+        writer.Write(0); writer.Write(2);
+        foreach (int start in new[] { 0, 16 }) { writer.Write(start); writer.Write(1); writer.Write((short)0); }
+        writer.Write(0); writer.Write(0); writer.Write(20);
+        writer.Write(0x80000007u); writer.Write(3f); writer.Write(4f); writer.Write(5f); writer.Write(8);
+        buffer.Position = 0;
+        var blend = new BlendShapeData(Read());
+        if (blend.vertices.Length != 2 || blend.vertices[0].vertex.Z != 5 || blend.shapes[1].firstVertex != 1 || buffer.Position != buffer.Length)
+            throw new Exception("Packed vertex mismatch");
+        buffer.SetLength(0);
+        writer.Write(new byte[68]); buffer.Position = 0;
+        _ = new Clip(Read());
+        if (buffer.Position != 68) throw new Exception("Unexpected LoveAndDeepspace clip length");
+        buffer.Position = 32; writer.Write(1); buffer.Position = 0;
+        try { _ = new Clip(Read()); throw new Exception("Unsupported tracks ignored"); } catch (NotSupportedException) { }
+        foreach (var profile in new[] { GameProfile.ArknightsEndfield, GameProfile.ExAstris })
+        {
+            file.assetsManager.Options.Profile = profile;
+            buffer.SetLength(0);
+            writer.Write(1); writer.Write(3); writer.Write(30f); writer.Write(0f); writer.Write(0); writer.Write(16);
+            void Payload() { writer.Write(6); writer.Write((ushort)0); writer.Write(ushort.MaxValue); writer.Write((ushort)32768); writer.Write((short)0); }
+            void Counts() { writer.Write(3); writer.Write(new byte[12]); }
+            if (profile == GameProfile.ArknightsEndfield) Payload(); else { Counts(); writer.Write(0); }
+            writer.Write(2f); writer.Write(1f); writer.Write(1f); writer.Write(1f);
+            if (profile == GameProfile.ExAstris) Payload(); else Counts();
+            buffer.Position = 0;
+            var dense = new DenseClip(Read());
+            if (dense.m_SampleArray.Length != 3 || dense.m_SampleArray[0] != -2 || dense.m_SampleArray[1] != 2 ||
+                Math.Abs(dense.m_SampleArray[2]) > 0.0001 || buffer.Position != buffer.Length) throw new Exception("Dense sample mismatch");
+            buffer.SetLength(buffer.Length - 1); buffer.Position = 0;
+            try { _ = new DenseClip(Read()); throw new Exception("Truncated dense clip accepted"); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException) { }
+        }
+    }
+
+    private static void CheckP2(string root)
+    {
+        var rawPath = Path.Combine(root, "packed.assets");
+        var payload = new byte[16]; payload[8] = 1;
+        File.WriteAllBytes(rawPath, Fixture(true, false, ClassIDType.AnimationClip, payload));
+        var manager = new AssetsManager();
+        manager.Options.Profile = GameProfile.LoveAndDeepspace;
+        manager.LoadFilesAndFolders(rawPath);
+        if (manager.AssetsFileList.Single().Objects.Single().GetType() != typeof(AssetStudio.Object)) throw new Exception("Expected raw animation");
+        manager.Clear();
+        var path = Path.Combine(root, "asset_index.json");
+        File.WriteAllText(path, """{"Assets":{"3":{"Id":123}},"SubAssets":{"3":[{"PathHashLast":4294967295,"Name":"assets/hero.png"}]}}""");
+        var index = ResourceIndex.Load(path);
+        if (index.Resolve("123.bundle", "-1") != "assets/hero.png" || index.Resolve("124.bundle", "-1") != "-1") throw new Exception("Index mismatch");
+        var opbr = Path.Combine(root, "ab_list.txt");
+        File.WriteAllText(opbr, "characters/hero 0");
+        if (ResourceIndex.Load(opbr).Resolve("db0f4584215f152210388fbc3652bcbd.unity3d", "") != "characters/hero") throw new Exception("OPBR name mismatch");
+        var list = Path.Combine(root, "paths.txt");
+        File.WriteAllLines(list, ["a/same", "b/same", "a/unique"]);
+        index = ResourceIndex.Load(list);
+        if (index.Resolve("same", "") != "" || index.Resolve("unique", "") != "a/unique" || index.Resolve("unique", "actual") != "actual") throw new Exception("Ambiguous paths");
+        File.WriteAllText(list, "../escape");
+        try { ResourceIndex.Load(list); throw new Exception("Unsafe path accepted"); } catch (InvalidDataException) { }
+        AssetStudioGUI.HpfCompletion.Progress callback = null;
+        var pending = AssetStudioGUI.HpfCompletion.Run(cb => { callback = cb; return 0; }, TimeSpan.FromSeconds(5));
+        if (pending.IsCompleted) throw new Exception("HPF completed without callback");
+        try { AssetStudioGUI.HpfCompletion.Run(_ => 0, TimeSpan.Zero).GetAwaiter().GetResult(); throw new Exception("Overlapping HPF accepted"); }
+        catch (InvalidOperationException) { }
+        callback(2, 2, ""); pending.GetAwaiter().GetResult();
+        AssetStudioGUI.HpfCompletion.Run(cb => { cb(1, 1, ""); return 0; }, TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        try { AssetStudioGUI.HpfCompletion.Run(_ => -1, TimeSpan.FromSeconds(5)).GetAwaiter().GetResult(); throw new Exception("HPF error ignored"); }
+        catch (IOException) { }
     }
 
     private static void CheckCatalog(string root)
@@ -275,7 +345,8 @@ internal static class SerializationChecks
     private static void CheckGameLayout(SerializedFile file, GameProfile profile)
     {
         bool dbl = profile == GameProfile.DBLegends;
-        file.version = new UnityVersion(dbl ? "6000.2.0f1" : "2020.3.1f1");
+        bool endfield = profile == GameProfile.ArknightsEndfield;
+        file.version = new UnityVersion(dbl ? "6000.2.0f1" : endfield ? "2022.3.1f1" : "2020.3.1f1");
         file.assetsManager.Options.Profile = profile;
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);
@@ -288,11 +359,11 @@ internal static class SerializationChecks
 
         writer.Write(new byte[12]); // GameObject pointer
         writer.Write(true);
-        writer.Write(new byte[dbl ? 15 : 11]); // padded renderer flags
+        writer.Write(new byte[dbl || endfield ? 15 : 11]); // padded renderer flags
         if (dbl) writer.Write(new byte[8]); // aligned LOD and bias
         writer.Write(new byte[8]); // layer mask and priority
         writer.Write((ushort)7); writer.Write((ushort)0xffff);
-        writer.Write(0.5f); writer.Write(new byte[dbl ? 28 : 12]);
+        writer.Write(0.5f); writer.Write(new byte[dbl || endfield ? 28 : 12]);
         writer.Write(0); // materials
         writer.Write(new byte[4 + 3 * 12]); // batch, root, probe, volume
         writer.Write(new byte[dbl ? 12 : 8]); // sorting and mask

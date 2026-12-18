@@ -96,7 +96,7 @@ public sealed class AssetMap
                     {
                         if (settings.SkipExport.Contains(obj.type)) continue;
                         string name = obj switch { NamedObject named => named.m_Name, GameObject go => go.m_Name, _ => null };
-                        rows.Add(AssetEntry.From(obj, string.IsNullOrEmpty(name) ? $"{obj.type} #{obj.m_PathID}" : name, containers.GetValueOrDefault(obj)));
+                        rows.Add(AssetEntry.From(obj, string.IsNullOrEmpty(name) ? $"{obj.type} #{obj.m_PathID}" : name, settings.Options.ResolveContainer(file, containers.GetValueOrDefault(obj))));
                     }
                 }
             }
@@ -137,7 +137,7 @@ public sealed class AssetMap
                 var map = new AssetMap { AssetEntries = rows, GameType = game switch
                 {
                     GameProfile.CODM => 73, GameProfile.DBLegends => 74, GameProfile.ExAstris => 41,
-                    GameProfile.ShiningNikki => 23, _ => 0
+                    GameProfile.ShiningNikki => 23, GameProfile.ArknightsEndfield => 34, GameProfile.LoveAndDeepspace => 38, _ => 0
                 }};
                 MessagePackSerializer.Serialize(buffer, map, Options);
                 break;

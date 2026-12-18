@@ -350,7 +350,12 @@ namespace AssetStudioCLI
 
                 foreach (var asset in fileAssetsList)
                 {
+#if NET10_0_OR_GREATER
+                    var container = assetsManager.Options.ResolveContainer(asset.SourceFile, containers.GetValueOrDefault(asset.Asset));
+                    if (!string.IsNullOrEmpty(container))
+#else
                     if (containers.TryGetValue(asset.Asset, out var container))
+#endif
                     {
                         asset.Container = container;
 

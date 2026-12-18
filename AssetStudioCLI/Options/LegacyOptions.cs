@@ -74,6 +74,7 @@ internal static class LegacyOptions
                 case "--silent": Silent = true; break;
                 case "--model_obj": result.AddRange(["-m", "obj"]); break;
                 case "--keep_sprite_size": result.AddRange(["--sprite-cropping", "spriteRect"]); break;
+                case "--ai_file": result.AddRange(["--resource-index", Next()]); break;
                 case "--type_trees": result.AddRange(["--type-trees", Next()]); break;
                 case "--unity_version": result.AddRange(["--unity-version", Next()]); break;
                 case "--dummy_dlls": result.AddRange(["--assembly-folder", Next()]); break;

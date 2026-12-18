@@ -10,6 +10,7 @@
     <ProjectReference Include="../AssetStudioUtility/AssetStudioUtility.csproj" />
     <Compile Include="../AssetStudioFFI/NativeExports.cs" />
     <Compile Include="../AssetStudioGUI/Components/AssetSearch.cs" />
+    <Compile Include="../AssetStudioGUI/Hpf/HpfCompletion.cs" />
     <Compile Include="../AssetStudioGUI/Components/AssetItem.cs" />
     <Compile Include="../AssetStudioGUI/Components/GameObjectTreeNode.cs" />
   </ItemGroup>

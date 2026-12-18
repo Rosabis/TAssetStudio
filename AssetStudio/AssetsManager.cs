@@ -726,9 +726,18 @@ namespace AssetStudio
                                 obj = new Animation(objectReader);
                                 break;
                             case ClassIDType.AnimationClip when objectReader.version >= (1, 5):
-                                obj = parseByTypeTree
-                                    ? new AnimationClip(objectReader, jsonOptions, objectInfo)
-                                    : new AnimationClip(objectReader);
+                                try
+                                {
+                                    obj = parseByTypeTree
+                                        ? new AnimationClip(objectReader, jsonOptions, objectInfo)
+                                        : new AnimationClip(objectReader);
+                                }
+                                catch (Exception ex) when ((Options.Profile == GameProfile.LoveAndDeepspace || Options.Profile == GameProfile.ExAstris || Options.Profile == GameProfile.ArknightsEndfield)
+                                    && (ex is NotSupportedException || ex is InvalidDataException || ex is EndOfStreamException))
+                                {
+                                    Logger.Warning($"Preserving raw AnimationClip {objectInfo.m_PathID}: {ex.Message}");
+                                    obj = new Object(objectReader);
+                                }
                                 break;
                             case ClassIDType.Animator:
                                 obj = new Animator(objectReader);

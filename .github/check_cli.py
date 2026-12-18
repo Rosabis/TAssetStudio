@@ -25,6 +25,13 @@ def check(cli, fixture):
                                     capture_output=True, timeout=30)
             assert result.returncode == expected, (args, result.stdout[-1600:], result.stderr[-500:])
 
+        paths = out / 'paths.txt'
+        paths.write_text('characters/fixture.assets', encoding='utf-8')
+        run('-m', 'info', '--game', 'LoveAndDeepspace', '--resource-index', paths, '--save-asset-map', out / 'restored.json')
+        restored = json.loads((out / 'restored.json').read_text(encoding='utf-8'))
+        assert len(restored) == 2 and all(r['Container'] == 'characters/fixture.assets' for r in restored)
+        run('-m', 'info', '--game', 'ArknightsEndfield', '--ai_file', paths, '--query', 'container=characters', '--save-asset-map', out / 'alias.json')
+        assert len(json.loads((out / 'alias.json').read_text(encoding='utf-8'))) == 2
         run(out / 'maps', '--types', 'TextAsset', 'Mesh', '--map_op', 'Both', '--map_type', 'MessagePack',
             '--map_name', 'legacy', '--query', 'id=2')
         binary = out / 'maps' / 'legacy.map'
