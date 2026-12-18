@@ -15,6 +15,8 @@ namespace AssetStudio
         public List<ImportedMorph> MorphList { get; protected set; } = new List<ImportedMorph>();
         public HashSet<Material> MaterialAssetSet { get; protected set; } = new HashSet<Material>();
 
+        public static readonly Dictionary<string, int> TextureSlots = new Dictionary<string, int>(StringComparer.Ordinal);
+        public static bool CollectAnimations = true;
         private ImageFormat imageFormat;
         private Avatar avatar;
         private AnimationClip[] animationClipUniqArray = Array.Empty<AnimationClip>();
@@ -28,7 +30,7 @@ namespace AssetStudio
 
         public ModelConverter(GameObject m_GameObject, ImageFormat imageFormat, List<AnimationClip> animationList = null)
         {
-            collectAnimationClips = animationList == null;
+            collectAnimationClips = CollectAnimations && animationList == null;
             this.imageFormat = imageFormat;
             if (m_GameObject.m_Animator != null)
             {
@@ -56,7 +58,7 @@ namespace AssetStudio
 
         public ModelConverter(string rootName, List<GameObject> m_GameObjects, ImageFormat imageFormat, List<AnimationClip> animationList = null)
         {
-            collectAnimationClips = animationList == null;
+            collectAnimationClips = CollectAnimations && animationList == null;
             this.imageFormat = imageFormat;
             RootFrame = CreateFrame(rootName, Vector3.Zero, new Quaternion(0, 0, 0, 0), Vector3.One);
             foreach (var m_GameObject in m_GameObjects)
@@ -85,7 +87,7 @@ namespace AssetStudio
 
         public ModelConverter(Animator m_Animator, ImageFormat imageFormat, List<AnimationClip> animationList = null)
         {
-            collectAnimationClips = animationList == null;
+            collectAnimationClips = CollectAnimations && animationList == null;
             this.imageFormat = imageFormat;
             InitWithAnimator(m_Animator);
             if (collectAnimationClips)
@@ -737,7 +739,7 @@ namespace AssetStudio
                     else if (texEnv.Key.Contains("Normal"))
                         dest = 1;
 
-                    texture.Dest = dest;
+                    texture.Dest = TextureSlots.TryGetValue(texEnv.Key, out var slot) ? slot : dest;
 
                     var ext = $".{imageFormat.ToString().ToLower()}";
                     if (textureNameDictionary.TryGetValue(m_Texture2D, out var textureName))

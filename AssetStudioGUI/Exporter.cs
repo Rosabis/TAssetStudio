@@ -383,6 +383,11 @@ namespace AssetStudioGUI
 
         public static bool ExportConvertFile(AssetItem item, string exportPath)
         {
+            if (item.Asset.GetType() == typeof(AssetStudio.Object) && item.Asset.serializedType?.m_Type == null)
+                return ExportRawFile(item, exportPath);
+#if NET10_0_OR_GREATER
+            if (item.Asset.assetsFile?.assetsManager.SkipParsing.Contains(item.Type) == true) return ExportRawFile(item, exportPath);
+#endif
             switch (item.Type)
             {
                 case ClassIDType.Texture2D:
@@ -392,8 +397,17 @@ namespace AssetStudioGUI
                 case ClassIDType.Sprite:
                     throw new System.NotImplementedException();
 #if NET10_0_OR_GREATER
+                case ClassIDType.AnimationClip when item.Asset is AnimationClip clip:
+                    var yaml = AnimationYaml.Convert(clip);
+                    if (yaml == null) return ExportRawFile(item, exportPath);
+                    if (!TryExportFile(exportPath, item, ".anim", out var animPath)) return false;
+                    File.WriteAllText(animPath, yaml);
+                    return true;
                 case ClassIDType.PrefabInstance:
                 case ClassIDType.Tilemap:
+                case ClassIDType.Grid:
+                case ClassIDType.VisualEffect:
+                case ClassIDType.VFXManager:
                 case ClassIDType.VisualEffectAsset:
                     return item.Asset.serializedType?.m_Type != null || item.Asset is NamedObject
                         ? ExportJsonDumpFile(item, exportPath) : ExportRawFile(item, exportPath);

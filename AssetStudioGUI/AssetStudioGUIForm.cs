@@ -168,6 +168,16 @@ namespace AssetStudioGUI
             listSearchFilterMode.SelectedIndex = 0;
 
             logger = new GUILogger(StatusStripUpdate);
+#if NET10_0_OR_GREATER
+            logger.Record = message =>
+            {
+                lock (recentMessages)
+                {
+                    if (recentMessages.Count == 250) recentMessages.Dequeue();
+                    recentMessages.Enqueue(message);
+                }
+            };
+#endif
             Logger.Default = logger;
             showConsoleToolStripMenuItem.Checked = Properties.Settings.Default.showConsole;
             writeLogToFileToolStripMenuItem.Checked = Properties.Settings.Default.useFileLogger;
@@ -221,6 +231,7 @@ namespace AssetStudioGUI
         private async Task LoadPaths(string[] pathArray)
         {
 #if NET10_0_OR_GREATER
+            if (loading) return;
             if (pathArray.Length > 0 && pathArray.All(p => File.Exists(p) && Path.GetExtension(p).Equals(".hpf", StringComparison.OrdinalIgnoreCase)))
             {
                 await ExtractHpf(pathArray);
@@ -232,6 +243,11 @@ namespace AssetStudioGUI
             if (pathList.Count == 0)
                 return;
 
+#if NET10_0_OR_GREATER
+            var enabled = BeginLoading();
+            try
+            {
+#endif
             ResetForm();
             for (var i = 0; i < pathList.Count; i++)
             {
@@ -246,34 +262,32 @@ namespace AssetStudioGUI
             }
             await Task.Run(() => assetsManager.LoadFilesAndFolders(out openDirectoryBackup, pathList));
             saveDirectoryBackup = openDirectoryBackup;
-            BuildAssetStructures();
+#if NET10_0_OR_GREATER
+            if (assetsManager.AbortRequested) { ResetForm(); StatusStripUpdate("Loading cancelled."); return; }
+#endif
+            await BuildAssetStructures();
+#if NET10_0_OR_GREATER
+            if (assetsManager.AbortRequested) { ResetForm(); StatusStripUpdate("Loading cancelled."); }
+            else if (modelsOnly.Checked) FilterAssetList();
+            }
+            catch (Exception ex) { ResetForm(); MessageBox.Show(this, ex.Message); }
+            finally
+            {
+                EndLoading(enabled);
+            }
+#endif
         }
 
         private async void loadFile_Click(object sender, EventArgs e)
         {
             openFileDialog1.InitialDirectory = openDirectoryBackup;
-            if (openFileDialog1.ShowDialog(this) == DialogResult.OK)
-            {
-                var pathList = openFileDialog1.FileNames.ToList();
-                assetsManager.LoadOptionFiles(pathList);
-                if (pathList.Count == 0)
-                    return;
-                ResetForm();
-                await Task.Run(() => assetsManager.LoadFilesAndFolders(out openDirectoryBackup, pathList));
-                BuildAssetStructures();
-            }
+            if (openFileDialog1.ShowDialog(this) == DialogResult.OK) await LoadPaths(openFileDialog1.FileNames);
         }
 
         private async void loadFolder_Click(object sender, EventArgs e)
         {
             var openFolderDialog = new OpenFolderDialog();
-            openFolderDialog.InitialFolder = openDirectoryBackup;
-            if (openFolderDialog.ShowDialog(this) == DialogResult.OK)
-            {
-                ResetForm();
-                await Task.Run(() => assetsManager.LoadFilesAndFolders(out openDirectoryBackup, openFolderDialog.Folder));
-                BuildAssetStructures();
-            }
+            if (openFolderDialog.ShowDialog(this) == DialogResult.OK) await LoadPaths(new[] { openFolderDialog.Folder });
         }
 
         private async void extractFileToolStripMenuItem_Click(object sender, EventArgs e)
@@ -309,7 +323,7 @@ namespace AssetStudioGUI
             }
         }
 
-        private async void BuildAssetStructures()
+        private async Task BuildAssetStructures()
         {
             if (assetsManager.AssetsFileList.Count == 0)
             {
@@ -934,6 +948,7 @@ namespace AssetStudioGUI
                 return;
             try
             {
+                if (assetItem.Asset.GetType() == typeof(AssetStudio.Object)) { PreviewText(assetItem.Asset.Dump() ?? "Raw object"); return; }
                 switch (assetItem.Type)
                 {
                     case ClassIDType.Texture2D:
@@ -973,6 +988,8 @@ namespace AssetStudioGUI
                         PreviewFont(assetItem.Asset as Font);
                         break;
 #if NET10_0_OR_GREATER
+                    case ClassIDType.GameObject or ClassIDType.Animator when !modelPreview.Checked:
+                        break;
                     case ClassIDType.GameObject when assetItem.Asset is GameObject go:
                         PreviewModel(new ModelConverter(go, ImageFormat.Png, new List<AnimationClip>()));
                         break;
@@ -996,6 +1013,10 @@ namespace AssetStudioGUI
                         StatusStripUpdate("Can be exported to FBX file.");
                         break;
                     case ClassIDType.AnimationClip:
+#if NET10_0_OR_GREATER
+                        if (assetItem.Asset is AnimationClip clip && AnimationYaml.Convert(clip) is string yaml) PreviewText(yaml);
+                        else
+#endif
                         StatusStripUpdate("Can be exported with Animator or Objects");
                         break;
                     default:
@@ -2083,6 +2104,9 @@ namespace AssetStudioGUI
                 visibleAssets = exportableAssets;
             }
 
+#if NET10_0_OR_GREATER
+            if (modelsOnly.Checked) visibleAssets = visibleAssets.FindAll(x => x.Type is ClassIDType.GameObject or ClassIDType.Mesh or ClassIDType.Animator or ClassIDType.AnimationClip);
+#endif
             if (listSearch.Text != " Filter ")
             {
                 var mode = (ListSearchFilterMode)listSearchFilterMode.SelectedIndex;
@@ -2408,6 +2432,7 @@ namespace AssetStudioGUI
         private void AssetStudioGUIForm_FormClosing(object sender, FormClosingEventArgs e)
         {
 #if NET10_0_OR_GREATER
+            if (loading) { assetsManager.AbortRequested = true; e.Cancel = true; return; }
             ClearPreviewMaterials();
 #endif
             Logger.Verbose("Closing AssetStudio");

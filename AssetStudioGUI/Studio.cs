@@ -237,6 +237,9 @@ namespace AssetStudioGUI
                             preloadTable = m_PreloadData.m_Assets;
                             break;
                         case GameObject m_GameObject:
+#if NET10_0_OR_GREATER
+                            exportable = true;
+#endif
                             assetItem.Text = m_GameObject.m_Name;
                             if (m_GameObject.CubismModel != null)
                             {
@@ -269,7 +272,8 @@ namespace AssetStudioGUI
                             exportable = true;
                             break;
 #if NET10_0_OR_GREATER
-                        case Object obj when obj.type is ClassIDType.PrefabInstance or ClassIDType.Tilemap or ClassIDType.VisualEffectAsset:
+                        case Object obj when obj.type is ClassIDType.PrefabInstance or ClassIDType.Tilemap or ClassIDType.Grid or ClassIDType.VisualEffect or ClassIDType.VFXManager or ClassIDType.VisualEffectAsset:
+                            if (obj is NamedObject named) assetItem.Text = named.m_Name;
                             exportable = true;
                             break;
 #endif
@@ -370,7 +374,11 @@ namespace AssetStudioGUI
                     {
                         assetItem.Text = assetItem.TypeString + assetItem.UniqueID;
                     }
+#if NET10_0_OR_GREATER
+                    if (!assetsManager.SkipExport.Contains(asset.type) && (Properties.Settings.Default.displayAll || exportable || assetsManager.SkipParsing.Contains(asset.type)))
+#else
                     if (Properties.Settings.Default.displayAll || exportable)
+#endif
                     {
                         exportableAssets.Add(assetItem);
                     }
@@ -412,6 +420,9 @@ namespace AssetStudioGUI
                         Text = fakeObj.m_Name,
                         Container = tex2dAssetItem.Container
                     };
+#if NET10_0_OR_GREATER
+                    if (!assetsManager.SkipExport.Contains(ClassIDType.Texture2DArray) && !assetsManager.SkipExport.Contains(fakeItem.Type))
+#endif
                     exportableAssets.Add(fakeItem);
                 }
             }
@@ -609,7 +620,7 @@ namespace AssetStudioGUI
                     }
                     exportPath += Path.DirectorySeparatorChar;
 
-                    if (exportType == ExportType.Convert)
+                    if (exportType == ExportType.Convert && asset.Asset.GetType() != typeof(AssetStudio.Object))
                     {
                         switch (asset.Type)
                         {

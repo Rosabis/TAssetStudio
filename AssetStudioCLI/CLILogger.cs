@@ -122,6 +122,9 @@ namespace AssetStudioCLI
 
         public void Log(LoggerEvent logMsgLevel, string message, bool ignoreLevel)
         {
+#if NET10_0_OR_GREATER
+            if (LegacyOptions.Events != null && !LegacyOptions.Events.Contains(logMsgLevel)) return;
+#endif
             if ((logMsgLevel < logMinLevel && !ignoreLevel) || string.IsNullOrEmpty(message))
             {
                 return;

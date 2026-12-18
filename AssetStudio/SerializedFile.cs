@@ -14,6 +14,7 @@ namespace AssetStudio
         public FileReader reader;
         public string fullName;
         public string originalPath;
+        public long BundleOffset;
         public string fileName;
         public UnityVersion version = new UnityVersion();
         public readonly List<Object> Objects;

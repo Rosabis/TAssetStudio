@@ -3,6 +3,13 @@ using System.Configuration;
 namespace AssetStudioGUI.Properties;
 internal sealed partial class Settings
 {
+    [UserScopedSetting, DefaultSettingValue("")]
+    public string WorkspaceOptions
+    {
+        get => (string)this[nameof(WorkspaceOptions)];
+        set => this[nameof(WorkspaceOptions)] = value;
+    }
+
     [UserScopedSetting, DefaultSettingValue("False")]
     public bool ChineseUI
     {

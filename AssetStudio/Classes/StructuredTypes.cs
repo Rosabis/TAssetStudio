@@ -16,6 +16,9 @@ namespace AssetStudio
                     {
                         ClassIDType.PrefabInstance => new PrefabInstance(reader),
                         ClassIDType.Tilemap => new Tilemap(reader),
+                        ClassIDType.Grid => new Grid(reader),
+                        ClassIDType.VisualEffect => new VisualEffect(reader),
+                        ClassIDType.VFXManager => new VFXManager(reader),
                         ClassIDType.VisualEffectAsset => new VisualEffectAsset(reader),
                         _ => throw new InvalidDataException()
                     };

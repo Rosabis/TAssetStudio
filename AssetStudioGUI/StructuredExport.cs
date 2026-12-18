@@ -49,6 +49,7 @@ internal static class StructuredExport
 
     private static bool ConvertAsset(AssetItem item, string folder)
     {
+        if (item.Asset.GetType() == typeof(AssetStudio.Object)) return Exporter.ExportConvertFile(item, folder);
         if (item.Asset is Texture2DArray array)
         {
             bool exported = array.TextureList.Count != 0;

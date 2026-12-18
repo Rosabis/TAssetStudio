@@ -149,6 +149,8 @@ namespace AssetStudioCLI.Options
         public static Option<string> o_query;
         public static Option<string> o_dependencyMap;
         public static Option<string> o_saveDependencyMap;
+        public static Option<string> o_saveAssetMap;
+        public static Option<string> o_assetMap;
         public static bool ModelObj;
 #endif
         public static Option<string> o_stripPathPrefix;
@@ -215,8 +217,12 @@ namespace AssetStudioCLI.Options
                 ClassIDType.MovieTexture,
                 ClassIDType.Mesh,
 #if NET10_0_OR_GREATER
+                ClassIDType.AnimationClip,
                 ClassIDType.PrefabInstance,
                 ClassIDType.Tilemap,
+                ClassIDType.Grid,
+                ClassIDType.VisualEffect,
+                ClassIDType.VFXManager,
                 ClassIDType.VisualEffectAsset,
 #endif
             };
@@ -630,6 +636,8 @@ namespace AssetStudioCLI.Options
             o_query = new GroupedOption<string>(null, "--query <expression>", "Filter exportable assets using field=value terms, text: or regex:.\n", "--query \"type=Texture2D;width=2048;-name=icon\"\n", HelpGroups.Advanced);
             o_dependencyMap = new GroupedOption<string>(null, "--dependency-map <path>", "Resolve loaded file references with a local bundle index.\n", "--dependency-map dependencies.json\n", HelpGroups.Advanced);
             o_saveDependencyMap = new GroupedOption<string>(null, "--save-dependency-map <path>", "Save a new bundle index after loading.\n", "--save-dependency-map dependencies.json\n", HelpGroups.Advanced);
+            o_saveAssetMap = new GroupedOption<string>(null, "--save-asset-map <path>", "Write filtered .map, .xml or .json index.\n", "--save-asset-map assets.map\n", HelpGroups.Advanced);
+            o_assetMap = new GroupedOption<string>(null, "--asset-map <path>", "Select objects listed in an existing map.\n", "--asset-map assets.map\n", HelpGroups.Advanced);
             o_structured = new GroupedOption<string>(null, "--structured <json|xml>", "Export separate asset folders with a manifest.\n", "--structured json\n", HelpGroups.Advanced);
             o_typeTrees = new GroupedOption<string>(null, "--type-trees <path>", "Read a saved type tree catalog before loading.\n", "--type-trees catalog.json\n", HelpGroups.Advanced);
 #endif
@@ -1389,6 +1397,8 @@ namespace AssetStudioCLI.Options
                             }
                             break;
 #if NET10_0_OR_GREATER
+                        case "--save-asset-map": o_saveAssetMap.Value = value; break;
+                        case "--asset-map": o_assetMap.Value = value; break;
                         case "--dependency-map":
                             o_dependencyMap.Value = value;
                             break;

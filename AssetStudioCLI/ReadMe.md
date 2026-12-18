@@ -9,7 +9,17 @@ The .NET 10 build adds these options to the upstream commands below:
 - `--save-dependency-map dependencies.json` creates a relative file index. Save this under a common parent of all sources. `--dependency-map dependencies.json` uses it for subsequent loads.
 - `-m obj` exports static scene roots with world coordinates, material files and numbered textures. Use FBX for animations.
 
-- Supported asset types for export: `Texture2D`, `Texture2DArray`, `Sprite`, `TextAsset`, `MonoBehaviour`, `Font`, `Shader`, `MovieTexture`, `AudioClip`, `VideoClip`, `Mesh`, `Animator`.
+- Use `--save-asset-map PATH` to save the filtered objects as .map (MessagePack/LZ4), .json or .xml. Use `--asset-map PATH` with the original input directory to load the indexed sources and select their objects. The input directory is the trusted source root. Paths in object indexes are not anonymized.
+- The dependency options also accept .bin CAB maps. The first input directory (or the parent of the first input file) is used as the binary map's root. The JSON dependency map still resolves relative to the map location.
+- `-t AnimationClip` converts supported tracks to .anim and falls back to raw bytes for unsupported bindings. Check the exported extension.
+
+### Legacy tStudio argument compatibility (.NET 10)
+
+The second positional argument is an output directory. Supported aliases include `--types`, `--names` and `--containers` (regexes), `--model_obj`, `--keep_sprite_size`, `--type_trees`, `--unity_version`, `--dummy_dlls`, `--group_assets`, `--export_type`, `--silent` and `--logger_flags`. Bare `--structured` uses JSON unless `--map_type XML` is given.
+
+`--map_op Both` writes both indexes without exporting, `AssetMap` writes just the object index, `AssetMap,Load` reads it, `CABMap` loads dependencies, and `CABMap,Load` builds the CAB map before exporting. Use `--map_name demo` and `--map_type JSON|XML|MessagePack`. Legacy map names resolve in the output directory, not the old global map folder. Use explicit map paths when the output differs. Game-specific legacy arguments are not generally interchangeable.
+
+- Supported asset types for export: `Texture2D`, `Texture2DArray`, `Sprite`, `TextAsset`, `MonoBehaviour`, `Font`, `Shader`, `MovieTexture`, `AudioClip`, `VideoClip`, `Mesh`, `Animator`, `AnimationClip`, `PrefabInstance`, `Tilemap`, `Grid`, `VisualEffect`, `VisualEffectAsset`, `VFXManager`.
 
 ### Usage
 ```

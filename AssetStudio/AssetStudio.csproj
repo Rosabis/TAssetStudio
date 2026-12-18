@@ -7,6 +7,10 @@
         <DebugType>embedded</DebugType>
     </PropertyGroup>
 
+    <ItemGroup Condition=" '$(TargetFramework)' == 'net10.0' Or '$(TargetFramework)' == 'net10.0-windows' ">
+        <PackageReference Include="MessagePack" Version="3.1.12" />
+    </ItemGroup>
+
     <ItemGroup>
         <PackageReference Include="System.IO.Hashing" Version="10.0.14" />
         <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />

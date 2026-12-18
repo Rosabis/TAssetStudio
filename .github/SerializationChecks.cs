@@ -27,6 +27,7 @@ internal static class SerializationChecks
                     CheckGameLayout(file, GameProfile.CODM);
                     CheckGameLayout(file, GameProfile.DBLegends);
                     CheckProfileFields(file);
+                    CheckWorkspace(directory.FullName);
                     CheckCatalog(directory.FullName);
                     ModelCheck.Check(directory.FullName);
                     string sessionPath = Path.Combine(directory.FullName, "session.assets");
@@ -42,7 +43,19 @@ internal static class SerializationChecks
                     if (session.Objects.Count != 2 || session.ReadRaw(1, data) != data.Length || !data.SequenceEqual(original.Skip(264)))
                         throw new Exception("Unexpected session data");
                     if (Environment.GetEnvironmentVariable("TAS_FIXTURE") is string fixture)
+                    {
                         File.WriteAllBytes(fixture, original);
+                        using var clipData = new MemoryStream();
+                        using var anim = new BinaryWriter(clipData);
+                        anim.Write(4); anim.Write(Encoding.ASCII.GetBytes("Walk"));
+                        anim.Write(0); anim.Write(0); anim.Write(0); // compression, rotations, compressed rotations
+                        anim.Write(1); anim.Write(1); // position curves and keys
+                        anim.Write(0.5f); anim.Write(1f); anim.Write(2f); anim.Write(3f);
+                        anim.Write(new byte[24]); anim.Write(2); anim.Write(2);
+                        anim.Write(4); anim.Write(Encoding.ASCII.GetBytes("Root"));
+                        anim.Write(0); anim.Write(0); anim.Write(30f); anim.Write(0); anim.Write(0);
+                        File.WriteAllBytes(fixture + ".clip", Fixture(true, false, ClassIDType.AnimationClip, clipData.ToArray(), "3.3.0f1"));
+                    }
                 }
                 var prefix = Path.Combine(directory.FullName, $"{large}-{big}");
                 file.SaveAs(prefix + ".copy");
@@ -91,6 +104,81 @@ internal static class SerializationChecks
                     close(handle) != 0 || read(handle, 1, data, 20) != -1) throw new Exception("Native adapter check failed");
             }
         }
+    }
+
+    private static void CheckWorkspace(string root)
+    {
+        var entry = new AssetEntry { Name = "测试", Container = "a/b", Source = "bundle", FileId = "a", PathID = -42, Type = ClassIDType.Grid };
+        foreach (var ext in new[] { ".map", ".json", ".xml" })
+        {
+            var path = Path.Combine(root, "index" + ext);
+            AssetMap.Save(path, GameProfile.Normal, Enumerable.Repeat(entry, 20));
+            var rows = AssetMap.Load(path);
+            if (rows.Count != 20 || rows.Any(x => x.Name != entry.Name || x.PathID != -42 || x.Type != entry.Type || x.FileId != "a"))
+                throw new Exception("Map round trip: " + ext);
+            try { AssetMap.Save(path, GameProfile.Normal, [entry]); throw new Exception("Overwrote map"); }
+            catch (IOException) { }
+        }
+        // tStudio's original five-field MessagePack row, with no serialized file ID.
+        var legacy = Path.Combine(root, "old.map");
+        File.WriteAllBytes(legacy, [0x92, 0, 0x91, 0x95, 0xa1, 65, 0xa0, 0xa1, 66, 0xff, 49]);
+        if (AssetMap.Load(legacy).Single() is not { Name: "A", Source: "B", PathID: -1, Type: ClassIDType.TextAsset, FileId: null })
+            throw new Exception("Legacy map mismatch");
+        var fixture = Path.Combine(root, "ordinary.assets");
+        File.WriteAllBytes(fixture, Fixture(true, false));
+        var manager = new AssetsManager();
+        manager.SkipParsing.Add(ClassIDType.TextAsset);
+        manager.LoadFilesAndFolders(fixture);
+        var objects = manager.AssetsFileList.Single().Objects;
+        if (objects.Count != 2 || objects.Any(x => x is TextAsset)) throw new Exception("Parse flag ignored");
+        var row = AssetEntry.From(objects.First(), "ordinary", "");
+        if (AssetMap.SelectEntries([row], root, objects, x => x, true).Count != 1) throw new Exception("Index lookup failed");
+        row.FileId = null;
+        try { AssetMap.SelectEntries([row], root, objects.Concat(objects), x => x, true); throw new Exception("Ambiguous PathID accepted"); }
+        catch (InvalidDataException) { }
+        try { DependencyMap.LocalSource(root, "../escape.assets"); throw new Exception("Outside source accepted"); }
+        catch (InvalidDataException) { }
+        var cab = Path.Combine(root, "ordinary.bin");
+        DependencyMap.Save(cab, manager.AssetsFileList);
+        manager.Dependencies = DependencyMap.Load(cab);
+        var conflict = Path.ChangeExtension(cab, ".map");
+        try { AssetMap.SaveBoth(conflict, GameProfile.Normal, [row], manager.AssetsFileList); throw new Exception("Existing CAB overwritten"); }
+        catch (IOException) { }
+        if (File.Exists(conflict)) throw new Exception("Partial map was published");
+        manager.Clear();
+        var nested = Directory.CreateDirectory(Path.Combine(root, "nested"));
+        var parent = Path.Combine(nested.FullName, "parent.assets");
+        File.WriteAllBytes(parent, Fixture(true, false, dependency: "ordinary.assets"));
+        manager.LoadFilesAndFolders(parent);
+        if (manager.AssetsFileList.Count != 2) throw new Exception("CAB dependency not resolved");
+        manager.Clear();
+        manager.AbortRequested = true;
+        manager.LoadFilesAndFolders(parent);
+        if (manager.AssetsFileList.Count != 0) throw new Exception("Abort ignored");
+        manager.AbortRequested = false;
+        var scan = Path.Combine(root, "scan.map");
+        AssetMap.ScanFolder(nested.FullName, scan, manager);
+        if (AssetMap.Load(scan).Count != 2 || !File.Exists(Path.ChangeExtension(scan, ".bin"))) throw new Exception("Scan failed");
+        foreach (var (type, size) in new[] { (ClassIDType.Grid, 24), (ClassIDType.VisualEffect, 20), (ClassIDType.VFXManager, 16) })
+        {
+            var source = Path.Combine(root, type + ".assets");
+            File.WriteAllBytes(source, Fixture(true, false, type, new byte[size]));
+            manager.LoadFilesAndFolders(source);
+            if (manager.AssetsFileList.Single().Objects.First().GetType().Name != type.ToString()) throw new Exception("Missing compact type: " + type);
+            manager.Clear();
+        }
+        var dense = new AnimationClip { m_Name = "Walk", m_SampleRate = 30,
+            m_ClipBindingConstant = new() { genericBindings = [new() { typeID = ClassIDType.Transform, attribute = 1 }] },
+            m_MuscleClip = new() { m_Clip = new() { data = new() { m_StreamedClip = new(),
+                m_DenseClip = new() { m_FrameCount = 2, m_CurveCount = 3, m_SampleRate = 2, m_SampleArray = [1,2,3,4,5,6] } } } } };
+        var yaml = AnimationYaml.Convert(dense);
+        if (yaml == null || !yaml.Contains("time: 0.5") || !yaml.Contains("value: {x: 4, y: 5, z: 6}")) throw new Exception("Dense animation mismatch");
+        dense.m_ClipBindingConstant.genericBindings[0].typeID = ClassIDType.MonoBehaviour;
+        if (AnimationYaml.Convert(dense) != null) throw new Exception("Unsupported binding discarded");
+        dense.version = new UnityVersion(2020, 3);
+        dense.m_ClipBindingConstant.genericBindings = [new() { typeID = ClassIDType.Animator, customType = 8, attribute = 7 }];
+        dense.m_MuscleClip.m_Clip.data.m_DenseClip = new() { m_FrameCount = 1, m_CurveCount = 1, m_SampleRate = 30, m_SampleArray = [2] };
+        if (AnimationYaml.Convert(dense)?.Contains("RootT.x") != true) throw new Exception("Humanoid binding mismatch");
     }
 
     private static void CheckProfileFields(SerializedFile file)
@@ -217,7 +305,7 @@ internal static class SerializationChecks
 
     }
 
-    private static byte[] Fixture(bool large, bool big)
+    private static byte[] Fixture(bool large, bool big, ClassIDType type = ClassIDType.TextAsset, byte[] payload = null, string unityVersion = "2020.3.1f1", string dependency = null)
     {
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer);
@@ -225,32 +313,42 @@ internal static class SerializationChecks
         void I64(long value) => writer.Write(big ? BinaryPrimitives.ReverseEndianness(value) : value);
         int headerSize = large ? 48 : 20;
         buffer.Position = headerSize;
-        writer.Write(Encoding.ASCII.GetBytes("2020.3.1f1\0"));
+        writer.Write(Encoding.ASCII.GetBytes(unityVersion + "\0"));
         I32((int)BuildTarget.StandaloneWindows64);
         writer.Write(false);
         I32(1);
-        I32((int)ClassIDType.TextAsset);
+        I32((int)type);
         writer.Write(false);
         writer.Write((short)-1);
         writer.Write(new byte[16]);
-        I32(2);
-        for (int i = 0; i < 2; i++)
+        int count = payload == null ? 2 : 1;
+        I32(count);
+        for (int i = 0; i < count; i++)
         {
             while (buffer.Position % 4 != 0) writer.Write((byte)0);
             I64(i + 1);
             if (large) I64(i * 8); else I32(i * 8);
-            I32(i == 0 ? 8 : 20);
+            I32(payload?.Length ?? (i == 0 ? 8 : 20));
             I32(0);
         }
-        I32(0); I32(0);
+        I32(0); I32(dependency == null ? 0 : 1);
+        if (dependency != null)
+        {
+            writer.Write(new byte[21]);
+            writer.Write(Encoding.UTF8.GetBytes(dependency + "\0"));
+        }
         if (large) I32(0);
         writer.Write((byte)0);
         int metadata = (int)buffer.Position - headerSize;
         buffer.Position = 256;
-        I64(0);
-        I32(4);
-        writer.Write(Encoding.ASCII.GetBytes("Test"));
-        I32(8); I32(0); I32(7);
+        if (payload != null) writer.Write(payload);
+        else
+        {
+            I64(0);
+            I32(4);
+            writer.Write(Encoding.ASCII.GetBytes("Test"));
+            I32(8); I32(0); I32(7);
+        }
         buffer.Position = 0;
         bool metadataBig = big;
         big = true;

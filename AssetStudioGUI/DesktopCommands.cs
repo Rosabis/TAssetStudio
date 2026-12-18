@@ -66,6 +66,7 @@ partial class AssetStudioGUIForm
             });
         }
         AddAssetTools();
+        AddWorkspaceTools();
         var profile = new ToolStripMenuItem("Game profile");
         foreach (var game in Enum.GetValues<AssetStudio.GameProfile>())
         {
@@ -94,6 +95,31 @@ partial class AssetStudioGUIForm
 
     private static readonly Dictionary<string, string> translations = new()
     {
+        ["Logged events"] = "日志事件", ["Max: "] = "最大值：", ["Available space:"] = "可用空间：",
+        ["Cache directory: <program folder>"] = "缓存目录：<程序目录>", ["MonoBehaviour (Fade motion)"] = "MonoBehaviour（淡入淡出动作）",
+        ["Scan folder for maps…"] = "扫描文件夹并建立索引…",
+        ["Save asset map…"] = "保存资源索引…",
+        ["Asset browser…"] = "资源浏览器…",
+        ["Reset loaded assets"] = "重置已加载资源",
+        ["Export loaded paths…"] = "导出加载路径…",
+        ["Scene hierarchy JSON…"] = "场景层级 JSON…",
+        ["Export selected GO as scene…"] = "导出选中对象所在场景…",
+        ["Export checked nodes separately…"] = "按勾选根节点分别导出…",
+        ["Export nodes with selected clips…"] = "按根节点导出并附加所选动画…",
+        ["Filter models only"] = "仅显示模型",
+        ["Type settings…"] = "类型解析与导出设置…",
+        ["Texture mappings…"] = "材质贴图映射…",
+        ["Recent GUI messages"] = "最近界面消息",
+        ["Clear messages"] = "清空消息和控制台",
+        ["Verbose"] = "详细", ["Info"] = "信息", ["Warning"] = "警告", ["Error"] = "错误",
+        ["Abort loading"] = "中止加载",
+        ["Save CAB map…"] = "保存 CAB 索引…",
+        ["Load CAB map…"] = "加载 CAB 索引…",
+        ["Save both maps…"] = "同时保存两种索引…",
+        ["Show errors only"] = "只显示错误消息",
+        ["Force garbage collection"] = "强制垃圾回收",
+        ["Enable model preview"] = "启用模型预览",
+        ["Collect animations"] = "自动收集动画",
         ["File"] = "文件",
         ["Load file..."] = "加载文件…",
         ["Load folder..."] = "加载文件夹…",

@@ -155,8 +155,12 @@ namespace AssetStudioGUI
             consoleLogMessageCollection.Add(FormatMessage(logMsgLevel, message, toConsole: true));
         }
 
+        public static int MutedEvents;
+        public Action<string> Record;
         public void Log(LoggerEvent loggerEvent, string message, bool ignoreLevel)
         {
+            if (!ignoreLevel && (MutedEvents & (1 << (int)loggerEvent)) != 0) return;
+            Record?.Invoke($"[{loggerEvent}] {message}");
             //File logger
             if (_useFileLogger)
             {

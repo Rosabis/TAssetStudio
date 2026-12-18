@@ -140,6 +140,11 @@ namespace AssetStudio
 
 #if NET10_0_OR_GREATER
         public DependencyMap Dependencies { get; set; }
+        public volatile bool AbortRequested;
+        internal bool Indexing;
+        internal void IndexFile(string path) => Load(new[] { path });
+        public readonly HashSet<ClassIDType> SkipParsing = new();
+        public readonly HashSet<ClassIDType> SkipExport = new();
 #endif
         private void Load(string[] files)
         {
@@ -157,6 +162,9 @@ namespace AssetStudio
             //use a for loop because list size can change
             for (var i = 0; i < importFiles.Count; i++)
             {
+#if NET10_0_OR_GREATER
+                if (AbortRequested) break;
+#endif
                 if (LoadFile(importFiles[i]))
                 {
 #if NET10_0_OR_GREATER
@@ -182,7 +190,13 @@ namespace AssetStudio
             if (AssetsFileList.Count == 0)
                 return;
 
+#if NET10_0_OR_GREATER
+            if (AbortRequested) return;
+#endif
             ReadAssets();
+#if NET10_0_OR_GREATER
+            if (AbortRequested || Indexing) return;
+#endif
             ProcessAssets();
         }
 
@@ -239,6 +253,9 @@ namespace AssetStudio
                     CheckStrippedVersion(assetsFile);
                     AssetsFileList.Add(assetsFile);
                     assetsFileListHash.Add(assetsFile.fileName);
+#if NET10_0_OR_GREATER
+                    if (Indexing) return true;
+#endif
                     if (fromZip)
                         return true;
 
@@ -371,7 +388,7 @@ namespace AssetStudio
                     }
                     Logger.Info($"[MultiBundle] Loading \"{reader.FileName}\" from offset: 0x{bundleStream.Offset:X}");
                     bundleFile = new BundleFile(bundleReader, Options, isMultiBundle: true);
-                    isLoaded = LoadBundleFiles(bundleReader, bundleFile, originalPath ?? reader.FullPath);
+                    isLoaded = LoadBundleFiles(bundleReader, bundleFile, originalPath ?? reader.FullPath, bundleStream.Offset);
                 }
                 return isLoaded;
             }
@@ -397,7 +414,7 @@ namespace AssetStudio
             }
         }
 
-        private bool LoadBundleFiles(FileReader reader, BundleFile bundleFile, string originalPath = null)
+        private bool LoadBundleFiles(FileReader reader, BundleFile bundleFile, string originalPath = null, long offset = 0)
         {
             foreach (var file in bundleFile.FileList)
             {
@@ -408,8 +425,10 @@ namespace AssetStudio
                 var subReader = new FileReader(dummyPath, file.stream);
                 if (subReader.FileType == FileType.AssetsFile)
                 {
+                    var count = AssetsFileList.Count;
                     if (!LoadAssetsFromMemory(subReader, originalPath ?? reader.FullPath, bundleFile.m_Header.unityRevision))
                         return false;
+                    if (AssetsFileList.Count > count) AssetsFileList[count].BundleOffset = offset;
                 }
                 else
                 {
@@ -686,6 +705,9 @@ namespace AssetStudio
                 foreach (var objectInfo in assetsFile.m_Objects)
                 {
                     var objectReader = new ObjectReader(assetsFile.reader, assetsFile, objectInfo);
+#if NET10_0_OR_GREATER
+                    if (AbortRequested) return;
+#endif
                     if (filteredAssetTypesList.Count > 0 && !filteredAssetTypesList.Contains(objectReader.type))
                     {
                         continue;
@@ -694,6 +716,10 @@ namespace AssetStudio
                     {
                         Object obj = null;
                         var parseByTypeTree = objectReader.serializedType?.m_Type != null && Options.ParseByTypeTree;
+#if NET10_0_OR_GREATER
+                        if (SkipParsing.Contains(objectReader.type)) obj = new Object(objectReader);
+                        else
+#endif
                         switch (objectReader.type)
                         {
                             case ClassIDType.Animation:
@@ -777,6 +803,9 @@ namespace AssetStudio
 #if NET10_0_OR_GREATER
                             case ClassIDType.PrefabInstance:
                             case ClassIDType.Tilemap:
+                            case ClassIDType.Grid:
+                            case ClassIDType.VisualEffect:
+                            case ClassIDType.VFXManager:
                             case ClassIDType.VisualEffectAsset:
                                 obj = CompactLayout.Read(objectReader);
                                 break;
@@ -853,6 +882,9 @@ namespace AssetStudio
             {
                 foreach (var obj in assetsFile.Objects)
                 {
+#if NET10_0_OR_GREATER
+                    if (AbortRequested) return;
+#endif
                     if (obj is GameObject m_GameObject)
                     {
                         foreach (var pptr in m_GameObject.m_Components)
