@@ -15,7 +15,7 @@
 
     <ItemGroup Condition=" '$(TargetFramework)' == 'net472' ">
         <PackageReference Include="System.IO.Compression" Version="4.3.0" />
-        <PackageReference Include="System.Text.Json" Version="10.0.14" />
+        <PackageReference Include="System.Text.Json" Version="10.0.16" />
         <PackageReference Include="Microsoft.Bcl.Numerics" Version="10.0.14" />
 
         <ProjectReference Include="..\AssetStudio.PInvoke\AssetStudio.PInvoke.csproj" />

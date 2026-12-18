@@ -4,8 +4,11 @@ using System;
 
 namespace AssetStudio
 {
+    public enum GameProfile { Normal, CODM, DBLegends, ExAstris, ShiningNikki }
+
     public class AssetsManagerOptions
     {
+        public GameProfile Profile { get; set; }
         public readonly GameSpecificOptions GameSpecific = new GameSpecificOptions();
 
         public bool ParseByTypeTree { get; set; } = true;

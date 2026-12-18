@@ -5,6 +5,16 @@ namespace AssetStudio
 {
     public class FileReader : EndianBinaryReader
     {
+#if NET10_0_OR_GREATER
+        internal Plugin.IFileLoader BundleLoader;
+        internal Stream PluginSource;
+
+        protected override void Dispose(bool disposing)
+        {
+            try { base.Dispose(disposing); }
+            finally { if (disposing) PluginSource?.Dispose(); }
+        }
+#endif
         public string FullPath;
         public string FileName;
         public FileType FileType;

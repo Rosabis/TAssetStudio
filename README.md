@@ -1,8 +1,37 @@
-﻿# AssetStudioMod
+﻿# TAssetStudio
 
-[![Release](https://img.shields.io/github/v/release/aelurum/AssetStudio?color=blue)](https://github.com/aelurum/AssetStudio/releases/latest) [![Downloads](https://img.shields.io/github/downloads/aelurum/AssetStudio/total?color=blue)](https://github.com/aelurum/AssetStudio/releases/latest) [![Download latest release](https://img.shields.io/badge/Download_latest_release-blue)](https://github.com/aelurum/AssetStudio/releases/latest)
+基于 [aelurum/AssetStudioMod](https://github.com/aelurum/AssetStudioMod) 0.20.0.0，移植 tStudio 的桌面工具。新功能面向 **Windows x64 / .NET 10**。上游的其他目标框架仍在工程里，但不包含全部新增功能。下方保留上游的功能说明和来源。
 
-[![Build status](https://ci.appveyor.com/api/projects/status/5qyai0hqs0ktyara/branch/AssetStudioMod?svg=true)](https://ci.appveyor.com/project/aelurum/assetstudiomod/branch/AssetStudioMod) [![Download latest build](https://img.shields.io/badge/Download_latest_build-brightgreen)](https://ci.appveyor.com/project/aelurum/assetstudiomod/branch/AssetStudioMod/artifacts)
+## 构建和验证
+
+- GitHub Actions → **TAssetStudio Windows** → **Run workflow**。Windows 任务编译 FBX 和纹理解码原生库，分别发布 GUI、CLI，检查依赖后运行生成样本测试。需要 .NET 10 Desktop Runtime 运行桌面版。另一个产物是 NativeAOT 共享库和接口文件。
+- 本机完整构建需要 .NET 10 SDK、Visual C++ x64 工具和 Autodesk FBX SDK 2020.2.1。上游原生项目默认 v145；Windows 工作流指定 v143。具体命令见 [build.yml](.github/workflows/build.yml)。普通 dotnet build 不能代替两个 C++ 原生库的构建。
+- 仅运行生成样本检查：`dotnet run --project .github/Smoke.csproj -c Release -r win-x64`。Blender 通信模拟测试：`python .github/test_blender_bridge.py`。两者都不使用真实游戏资源。
+
+## 桌面版
+
+- **Options → 简体中文 / Chinese**：切换菜单、资源列表和设置窗口的主要标签。将文件、文件夹作为参数传给 TAssetStudioGUI.exe 可直接打开。**Tools → Open preview window** 单独显示当前图片、文本、字体、可转 WAV 的音频或网格。
+- 资源列表选择 Include 模式后，可输入 `query:type=Texture2D;width=2048;format=ASTC;-name=icon`。字段有 name、type、source、container、format、id、width、height、minsize、maxsize。用 `text:`、`regex:` 或 `-regex:` 切换字面、正则、排除查询。没有前缀时沿用 Mod 的搜索方式。
+- 加载前在 **Options → Game profile** 选对象布局。Normal 使用上游解析；CODM 补充纹理流字段和渲染器字段，DBLegends 补充 Unity 6 渲染器布局；ExAstris 只补充采样器和网格字段，ShiningNikki 只补充变形数据。以上不是完整游戏格式支持。原始类型树可用并启用时优先使用。没有移植整个旧项目的专用文件加载器或内置密钥。
+- **Model**：勾选场景根节点后导出静态 OBJ、MTL 和纹理；需要动画仍用 FBX。**Repair skin bind poses** 默认关闭，开启后重新转换模型。模型预览用 Ctrl+S 切换材质、顶点色和素色，Ctrl+W 切换线框，Ctrl+N 切换法线。
+- **Export to Blender** 需要在 Blender 5.3+ 安装随包提供的 `GUI/Resources/assetstudio_bridge.zip`，保持对象模式。该扩展含独立许可，材质匹配以 Rust 游戏为主。两端可通过 ASSETSTUDIO_BLENDER_BRIDGE 指定共享目录。
+- **Export**：结构化 JSON / XML 导出会创建独立目录、对象子目录和含源路径与输出状态的清单。明日方舟 Spine、立绘与场景光照贴图依赖已加载的脚本字段、类型树和关联纹理。PrefabInstance、Tilemap、VisualEffectAsset 优先按类型树导出，否则尝试紧凑布局；无法识别时保留原始对象。
+- **Tools**：保存或加载类型树、比较序列化对象 SHA-256、保存或加载依赖索引。新 JSON 依赖索引应保存在输入文件的共同上级目录，只记录相对路径，并非旧版二进制 CAB 索引。哈希不涵盖外部流。启用外部数据后重新加载文件。更新检查读取 Actions 产物中的 build-info.json；启动检查默认关闭。
+- **Export → Save serialized file as… / Replace raw object and save as…**：只写入新文件。支持序列化版本 9–22，不重建 AssetBundle、不改外部流。替换数据必须为兼容布局与字节序的完整对象。
+- 插件 DLL 必须显式选择并确认，插件会在程序中执行；旧插件可能需要针对本项目重新编译。可选择安装旧版支持的 Lua 工具包，转换失败或缺少工具时保留原始字节。HPF 依赖 Windows x64 的闭源 HpfSys.dll；发布前应核对第三方二进制的分发许可。
+
+## 命令行示例
+
+```text
+TAssetStudioCLI.exe input -o output -t Texture2D --structured json --query "type=Texture2D;width=2048;-name=icon"
+TAssetStudioCLI.exe input -o output --game CODM --type-trees catalog.json --structured xml
+TAssetStudioCLI.exe input -m info --save-dependency-map dependencies.json
+TAssetStudioCLI.exe input -o output -m obj --dependency-map dependencies.json
+```
+
+查看 [命令行说明](AssetStudioCLI/ReadMe.md) 和 [原生接口](AssetStudioFFI/README.md)。
+
+## 上游 AssetStudioMod 说明
 
 **AssetStudioMod** - modified version of Perfare's [AssetStudio](https://github.com/Perfare/AssetStudio), mainly focused on UI optimization and some functionality enhancements.
 
@@ -97,100 +126,100 @@ You can read CLI readme [here](https://github.com/aelurum/AssetStudio/blob/Asset
 
 ### Run
 
-- Command-line: `AssetStudioModCLI <asset folder path>`
-- Command-line for Portable versions (.NET 6+): `dotnet AssetStudioModCLI.dll <asset folder path>`
+- Command-line: `TAssetStudioCLI <asset folder path>`
+- Command-line for Portable versions (.NET 6+): `dotnet TAssetStudioCLI.dll <asset folder path>`
 
 ### Basic Samples
 
 - Show a list with a number of assets of each type available for export
 ```
-AssetStudioModCLI <asset folder path> -m info
+TAssetStudioCLI <asset folder path> -m info
 ```
 - Export assets of all supported for export types
 ```
-AssetStudioModCLI <asset folder path>
+TAssetStudioCLI <asset folder path>
 ```
 - Export assets of specific types
 ```
-AssetStudioModCLI <asset folder path> -t tex2d
+TAssetStudioCLI <asset folder path> -t tex2d
 ```
 ```
-AssetStudioModCLI <asset folder path> -t tex2d,sprite,audio
+TAssetStudioCLI <asset folder path> -t tex2d,sprite,audio
 ```
 - Export assets grouped by type
 ```
-AssetStudioModCLI <asset folder path> -g type
+TAssetStudioCLI <asset folder path> -g type
 ```
 - Export assets to a specified output folder
 ```
-AssetStudioModCLI <asset folder path> -o <output folder path>
+TAssetStudioCLI <asset folder path> -o <output folder path>
 ```
 - Dump assets to a specified output folder
 ```
-AssetStudioModCLI <asset folder path> -m dump -o <output folder path>
+TAssetStudioCLI <asset folder path> -m dump -o <output folder path>
 ```
 - Export Live2D Cubism models
 ```
-AssetStudioModCLI <asset folder path> -m live2d
+TAssetStudioCLI <asset folder path> -m live2d
 ```
 > When running in live2d mode, the only filter option supported is `--filter-by-name`.
 - Export all FBX objects (similar to "Export all objects (split)" option in the GUI)
 ```
-AssetStudioModCLI <asset folder path> -m splitObjects
+TAssetStudioCLI <asset folder path> -m splitObjects
 ```
 > When running in splitObjects mode, the only filter option supported is `--filter-by-name`.
 - Export Animator assets
 ```
-AssetStudioModCLI <asset folder path> -m animator
+TAssetStudioCLI <asset folder path> -m animator
 ```
 
 ### Advanced Samples
 - Export image assets converted to webp format to a specified output folder
 ```
-AssetStudioModCLI <asset folder path> -o <output folder path> -t sprite,tex2d --image-format webp
+TAssetStudioCLI <asset folder path> -o <output folder path> -t sprite,tex2d --image-format webp
 ```
 - Show the number of audio assets that have "voice" in their names
 ```
-AssetStudioModCLI <asset folder path> -m info -t audio --filter-by-name voice
+TAssetStudioCLI <asset folder path> -m info -t audio --filter-by-name voice
 ```
 - Export audio assets that have "voice" in their names
 ```
-AssetStudioModCLI <asset folder path> -t audio --filter-by-name voice
+TAssetStudioCLI <asset folder path> -t audio --filter-by-name voice
 ```
 - Export audio assets that have "music" or "voice" in their names
 ```
-AssetStudioModCLI <asset folder path> -t audio --filter-by-name music,voice
+TAssetStudioCLI <asset folder path> -t audio --filter-by-name music,voice
 ```
 ```
-AssetStudioModCLI <asset folder path> -t audio --filter-by-name music --filter-by-name voice
+TAssetStudioCLI <asset folder path> -t audio --filter-by-name music --filter-by-name voice
 ```
 - Export audio assets that have "char" in their names **or** containers
 ```
-AssetStudioModCLI <asset folder path> -t audio --filter-by-text char
+TAssetStudioCLI <asset folder path> -t audio --filter-by-text char
 ```
 - Export audio assets that have "voice" in their names **and** "char" in their containers
 ```
-AssetStudioModCLI <asset folder path> -t audio --filter-by-name voice --filter-by-container char
+TAssetStudioCLI <asset folder path> -t audio --filter-by-name voice --filter-by-container char
 ```
 - Export FBX objects that have "model" or "scene" in their names and set the scale factor to 10
 ```
-AssetStudioModCLI <asset folder path> -m splitObjects --filter-by-name model,scene --fbx-scale-factor 10
+TAssetStudioCLI <asset folder path> -m splitObjects --filter-by-name model,scene --fbx-scale-factor 10
 ```
 - Export MonoBehaviour assets that require an assembly folder to read and create a log file
 ```
-AssetStudioModCLI <asset folder path> -t monobehaviour --assembly-folder <assembly folder path> --log-output both
+TAssetStudioCLI <asset folder path> -t monobehaviour --assembly-folder <assembly folder path> --log-output both
 ```
 - Export assets that require to specify a Unity version
 ```
-AssetStudioModCLI <asset folder path> --unity-version 2022.3.2f1
+TAssetStudioCLI <asset folder path> --unity-version 2022.3.2f1
 ```
 - Load assets of all types and show them (similar to "Display all assets" option in the GUI)
 ```
-AssetStudioModCLI <asset folder path> -m info --load-all
+TAssetStudioCLI <asset folder path> -m info --load-all
 ```
 - Load assets of all types and dump Material assets
 ```
-AssetStudioModCLI <asset folder path> -m dump -t material --load-all
+TAssetStudioCLI <asset folder path> -m dump -t material --load-all
 ```
 
 ## Build

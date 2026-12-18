@@ -453,6 +453,12 @@ namespace AssetStudio
                 }
 
                 fullWeights = reader.ReadSingleArray();
+                if (version >= 2019 && reader.assetsFile.assetsManager.Options.Profile == GameProfile.ShiningNikki)
+                {
+                    var size = reader.ReadInt32();
+                    if (size < 0 || size > reader.Remaining) throw new System.IO.InvalidDataException("Invalid blend-shape data size.");
+                    reader.Position += size;
+                }
             }
             else
             {
@@ -773,7 +779,8 @@ namespace AssetStudio
 
             if (version.IsInRange((2, 5), (6000, 6))) //2.5 - 6000.6 down
             {
-                int m_MeshUsageFlags = reader.ReadInt32();
+                if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.ExAstris) reader.ReadInt32(); // collider type
+            int m_MeshUsageFlags = reader.ReadInt32();
             }
 
             if (version >= (2022, 1)) //2022.1 and up

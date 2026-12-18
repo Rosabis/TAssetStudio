@@ -133,7 +133,12 @@ namespace AssetStudioCLI
             }
             if (!TryExportFile(exportPath, item, extension, out var exportFullPath))
                 return false;
-            File.WriteAllBytes(exportFullPath, m_TextAsset.m_Script);
+#if NET10_0_OR_GREATER
+            var decoded = LuaBytecode.Decompile(m_TextAsset.m_Script);
+            if (decoded != null) File.WriteAllText(exportFullPath, decoded);
+            else
+#endif
+                File.WriteAllBytes(exportFullPath, m_TextAsset.m_Script);
 
             Logger.Debug($"{item.TypeString} \"{item.Text}\" exported to \"{exportFullPath}\"");
             return true;
@@ -418,6 +423,13 @@ namespace AssetStudioCLI
                 case ClassIDType.Sprite:
                 case ClassIDType.AudioClip:
                     throw new System.NotImplementedException();
+#if NET10_0_OR_GREATER
+                case ClassIDType.PrefabInstance:
+                case ClassIDType.Tilemap:
+                case ClassIDType.VisualEffectAsset:
+                    return item.Asset.serializedType?.m_Type != null || item.Asset is NamedObject
+                        ? ExportJsonDumpFile(item, exportPath) : ExportRawFile(item, exportPath);
+#endif
                 case ClassIDType.VideoClip:
                     return ExportVideoClip(item, exportPath);
                 case ClassIDType.MovieTexture:

@@ -142,6 +142,15 @@ namespace AssetStudioCLI.Options
         public static Option<int> o_maxParallelExportTasks;
         public static Option<ExportListType> o_exportAssetList;
         public static Option<string> o_assemblyPath;
+#if NET10_0_OR_GREATER
+        public static Option<string> o_structured;
+        public static Option<string> o_typeTrees;
+        public static Option<string> o_game;
+        public static Option<string> o_query;
+        public static Option<string> o_dependencyMap;
+        public static Option<string> o_saveDependencyMap;
+        public static bool ModelObj;
+#endif
         public static Option<string> o_stripPathPrefix;
         public static Option<SpriteCroppingMode> o_spriteCroppingMode;
         public static Option<bool> f_notRestoreExtensionName;
@@ -205,6 +214,11 @@ namespace AssetStudioCLI.Options
                 ClassIDType.VideoClip,
                 ClassIDType.MovieTexture,
                 ClassIDType.Mesh,
+#if NET10_0_OR_GREATER
+                ClassIDType.PrefabInstance,
+                ClassIDType.Tilemap,
+                ClassIDType.VisualEffectAsset,
+#endif
             };
             knownAssetTypesDict = ((ClassIDType[])Enum.GetValues(typeof(ClassIDType))).ToHashSet().ToDictionary(x => x.ToString().ToLower(), y => y);
 
@@ -223,6 +237,9 @@ namespace AssetStudioCLI.Options
                     "Info - Load file(s) and show the number of available for export assets\n" +
                     "Live2D - Export Live2D Cubism models\n" +
                     "SplitObjects - Export all model objects (split) (fbx)\n" +
+#if NET10_0_OR_GREATER
+                    "Obj - Export static models with MTL and textures\n" +
+#endif
                     "Animator - Export Animator assets (fbx)\n",
                 optionExample: "Example: \"-m info\"\n",
                 optionHelpGroup: HelpGroups.General
@@ -608,6 +625,14 @@ namespace AssetStudioCLI.Options
                 optionExample: "",
                 optionHelpGroup: HelpGroups.Advanced
             );
+#if NET10_0_OR_GREATER
+            o_game = new GroupedOption<string>("Normal", "--game <profile>", "Object layouts: Normal, CODM, DBLegends, ExAstris, ShiningNikki.\n", "--game CODM\n", HelpGroups.Advanced);
+            o_query = new GroupedOption<string>(null, "--query <expression>", "Filter exportable assets using field=value terms, text: or regex:.\n", "--query \"type=Texture2D;width=2048;-name=icon\"\n", HelpGroups.Advanced);
+            o_dependencyMap = new GroupedOption<string>(null, "--dependency-map <path>", "Resolve loaded file references with a local bundle index.\n", "--dependency-map dependencies.json\n", HelpGroups.Advanced);
+            o_saveDependencyMap = new GroupedOption<string>(null, "--save-dependency-map <path>", "Save a new bundle index after loading.\n", "--save-dependency-map dependencies.json\n", HelpGroups.Advanced);
+            o_structured = new GroupedOption<string>(null, "--structured <json|xml>", "Export separate asset folders with a manifest.\n", "--structured json\n", HelpGroups.Advanced);
+            o_typeTrees = new GroupedOption<string>(null, "--type-trees <path>", "Read a saved type tree catalog before loading.\n", "--type-trees catalog.json\n", HelpGroups.Advanced);
+#endif
             o_stripPathPrefix = new GroupedOption<string>
             (
                 optionDefaultValue: null,
@@ -703,11 +728,12 @@ namespace AssetStudioCLI.Options
             for (var i = 1; i < args.Length; i++)
             {
                 var arg = args[i];
-                if (arg.Contains('='))
+                int separator = arg.IndexOf('=');
+                if (separator > 0 && arg.StartsWith("-", StringComparison.Ordinal) &&
+                    !args[i - 1].Equals("--query", StringComparison.OrdinalIgnoreCase))
                 {
-                    var splitArgs = arg.Split('=');
-                    processedArgs.Add(splitArgs[0]);
-                    processedArgs.Add(splitArgs[1]);
+                    processedArgs.Add(arg.Substring(0, separator));
+                    processedArgs.Add(arg.Substring(separator + 1));
                 }
                 else
                 {
@@ -762,6 +788,11 @@ namespace AssetStudioCLI.Options
                         };
                         break;
                     case "animator":
+#if NET10_0_OR_GREATER
+                    case "obj":
+                        ModelObj = true;
+                        goto case "splitobjects";
+#endif
                     case "splitobjects":
                         o_workMode.Value = value.ToLower() == "animator"
                             ? WorkMode.Animator
@@ -1357,6 +1388,45 @@ namespace AssetStudioCLI.Options
                                 return;
                             }
                             break;
+#if NET10_0_OR_GREATER
+                        case "--dependency-map":
+                            o_dependencyMap.Value = value;
+                            break;
+                        case "--save-dependency-map":
+                            o_saveDependencyMap.Value = value;
+                            break;
+                        case "--query":
+                            if (o_workMode.Value is WorkMode.Live2D or WorkMode.Extract or WorkMode.SplitObjects or WorkMode.Animator)
+                            {
+                                Console.Error.WriteLine("Use --query in a list or asset export mode.");
+                                Environment.ExitCode = 2;
+                                return;
+                            }
+                            o_query.Value = value;
+                            break;
+                        case "--game":
+                            if (!Enum.TryParse<GameProfile>(value, true, out var game) || !Enum.IsDefined(game))
+                            {
+                                Console.Error.WriteLine("Unknown game profile: " + value);
+                                Environment.ExitCode = 2;
+                                return;
+                            }
+                            o_game.Value = game.ToString();
+                            break;
+                        case "--structured":
+                            var format = value.ToUpperInvariant();
+                            if (o_workMode.Value != WorkMode.Export || format != "JSON" && format != "XML")
+                            {
+                                Console.Error.WriteLine("Use --structured json or xml in export mode.");
+                                Environment.ExitCode = 2;
+                                return;
+                            }
+                            o_structured.Value = format;
+                            break;
+                        case "--type-trees":
+                            o_typeTrees.Value = value;
+                            break;
+#endif
                         case "--strip-path-prefix":
                             o_stripPathPrefix.Value = Path.Combine(Path.GetDirectoryName(value), Path.GetFileName(value));
                             if (!o_stripPathPrefix.Value.EndsWith(Path.DirectorySeparatorChar.ToString()))

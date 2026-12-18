@@ -1763,7 +1763,7 @@
             this.MinimumSize = new System.Drawing.Size(620, 400);
             this.Name = "AssetStudioGUIForm";
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
-            this.Text = "AssetStudioModGUI";
+            this.Text = "TAssetStudioGUI";
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.AssetStudioGUIForm_FormClosing);
             this.Load += new System.EventHandler(this.ReScale);
             this.FontChanged += new System.EventHandler(this.ReScale);

@@ -122,6 +122,7 @@ namespace AssetStudio
             if (version >= (2, 6)) //2.6.0 and up
             {
                 var m_IsReadable = reader.ReadBoolean();
+                if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.CODM) reader.ReadBoolean();
             }
             if (version >= 2020) //2020.1 and up
             {
@@ -157,6 +158,11 @@ namespace AssetStudio
             }
             if (version >= (2018, 2)) //2018.2 and up
             {
+                if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.CODM)
+                {
+                    reader.ReadInt32(); // streaming priority override
+                    reader.ReadInt32(); // streaming group ID
+                }
                 var m_StreamingMipmapsPriority = reader.ReadInt32();
             }
             m_ImageCount = reader.ReadInt32();

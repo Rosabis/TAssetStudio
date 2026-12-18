@@ -268,6 +268,11 @@ namespace AssetStudioGUI
                             assetItem.Text = m_VideoClip.m_Name;
                             exportable = true;
                             break;
+#if NET10_0_OR_GREATER
+                        case Object obj when obj.type is ClassIDType.PrefabInstance or ClassIDType.Tilemap or ClassIDType.VisualEffectAsset:
+                            exportable = true;
+                            break;
+#endif
                         case Shader m_Shader:
                             assetItem.Text = m_Shader.m_ParsedForm?.m_Name ?? m_Shader.m_Name;
                             exportable = true;

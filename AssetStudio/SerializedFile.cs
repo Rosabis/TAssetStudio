@@ -163,6 +163,7 @@ namespace AssetStudio
                     objectInfo.m_PathID = reader.ReadInt64();
                 }
 
+                objectInfo.locationField = reader.Position;
                 if (header.m_Version >= SerializedFileFormatVersion.LargeFilesSupport)
                     objectInfo.byteStart = reader.ReadInt64();
                 else
@@ -436,6 +437,10 @@ namespace AssetStudio
                     }
                 }
             }
+#if NET10_0_OR_GREATER
+            if (!isRefType && type.m_Type == null && header.m_Version <= SerializedFileFormatVersion.LargeFilesSupport)
+                type.m_Type = TypeTreeCatalog.Resolve(type);
+#endif
             return type;
         }
 

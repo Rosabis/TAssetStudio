@@ -17,7 +17,12 @@ namespace AssetStudioCLI
 {
     internal static class Studio
     {
+#if NET10_0_OR_GREATER
+        private static readonly AssetStudioCore.AssetSession session = new();
+        public static AssetsManager assetsManager => session.Manager;
+#else
         public static AssetsManager assetsManager = new AssetsManager();
+#endif
         public static List<AssetItem> parsedAssetsList = new List<AssetItem>();
         public static List<BaseNode> gameObjectTree = new List<BaseNode>();
         public static AssemblyLoader assemblyLoader = new AssemblyLoader();
@@ -180,7 +185,11 @@ namespace AssetStudioCLI
             {
                 assetsManager.SetAssetFilter(CLIOptions.o_exportAssetTypes.Value);
             }
+#if NET10_0_OR_GREATER
+            session.Open(CLIOptions.inputPathList);
+#else
             assetsManager.LoadFilesAndFolders(out _, CLIOptions.inputPathList);
+#endif
             if (assetsManager.AssetsFileList.Count == 0)
             {
                 Logger.Warning("No Unity file can be loaded.");
@@ -942,6 +951,18 @@ namespace AssetStudioCLI
                             break;
                         }
                     }
+#if NET10_0_OR_GREATER
+                    if (CLIOptions.ModelObj)
+                    {
+                        try
+                        {
+                            SceneObj.ExportObj(targetPath, new ModelConverter(gameObject, ImageFormat.Png, new List<AnimationClip>()));
+                            exportedCount++;
+                        }
+                        catch (Exception ex) { Logger.Error($"OBJ export failed: {filename}", ex); Environment.ExitCode = 1; }
+                        continue;
+                    }
+#endif
                     Directory.CreateDirectory(targetPath);
                     //导出FBX
                     Logger.Info($"Exporting {filename}.fbx");
@@ -1279,7 +1300,11 @@ namespace AssetStudioCLI
 
         public static void Clear()
         {
+#if NET10_0_OR_GREATER
+            session.Dispose();
+#else
             assetsManager.Clear();
+#endif
             assemblyLoader.Clear();
         }
     }

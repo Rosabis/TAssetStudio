@@ -13,6 +13,9 @@ namespace AssetStudioGUI
         public ExportOptionsForm()
         {
             InitializeComponent();
+#if NET10_0_OR_GREATER
+            AssetStudioGUIForm.TranslateOptions(this);
+#endif
             assetGroupOptions.SelectedIndex = Properties.Settings.Default.assetGroupOption;
             filenameFormatComboBox.SelectedIndex = Properties.Settings.Default.filenameFormat;
             overwriteExistingFiles.Checked = Properties.Settings.Default.overwriteExistingFiles;

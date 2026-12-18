@@ -20,6 +20,7 @@ namespace AssetStudio
             m_FilterMode = reader.ReadInt32();
             m_Aniso = reader.ReadInt32();
             m_MipBias = reader.ReadSingle();
+            if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.ExAstris) reader.ReadInt32(); // texture group
             if (version >= 2017)//2017.x and up
             {
                 m_WrapMode = reader.ReadInt32(); //m_WrapU

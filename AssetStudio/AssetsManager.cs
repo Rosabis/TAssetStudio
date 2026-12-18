@@ -138,6 +138,9 @@ namespace AssetStudio
             Load(toReadFile);
         }
 
+#if NET10_0_OR_GREATER
+        public DependencyMap Dependencies { get; set; }
+#endif
         private void Load(string[] files)
         {
             foreach (var file in files)
@@ -147,11 +150,23 @@ namespace AssetStudio
             }
 
             Progress.Reset();
+#if NET10_0_OR_GREATER
+            var queued = Dependencies == null ? null : new HashSet<string>(files.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+            int indexed = 0;
+#endif
             //use a for loop because list size can change
             for (var i = 0; i < importFiles.Count; i++)
             {
                 if (LoadFile(importFiles[i]))
                 {
+#if NET10_0_OR_GREATER
+                    if (queued != null)
+                    {
+                        while (indexed < AssetsFileList.Count)
+                            foreach (var source in Dependencies.Resolve(AssetsFileList[indexed++]))
+                                if (queued.Add(source)) importFiles.Add(source);
+                    }
+#endif
                     Progress.Report(i + 1, importFiles.Count);
                 }
                 else
@@ -173,7 +188,12 @@ namespace AssetStudio
 
         private bool LoadFile(string fullName)
         {
+#if NET10_0_OR_GREATER
+            var reader = Plugin.PluginManager.Open(fullName);
+            if (reader.BundleLoader != null) return LoadBundleFile(reader);
+#else
             var reader = new FileReader(fullName);
+#endif
             return LoadFile(reader);
         }
 
@@ -325,7 +345,11 @@ namespace AssetStudio
             
             try
             {
+#if NET10_0_OR_GREATER
+                var bundleFile = reader.BundleLoader?.ProcessBundle(bundleReader) ?? new BundleFile(bundleReader, Options);
+#else
                 var bundleFile = new BundleFile(bundleReader, Options);
+#endif
                 isLoaded = LoadBundleFiles(bundleReader, bundleFile, originalPath);
                 if (!isLoaded)
                     return false;
@@ -750,6 +774,13 @@ namespace AssetStudio
                             case ClassIDType.Shader when objectReader.version < 2021:
                                 obj = new Shader(objectReader);
                                 break;
+#if NET10_0_OR_GREATER
+                            case ClassIDType.PrefabInstance:
+                            case ClassIDType.Tilemap:
+                            case ClassIDType.VisualEffectAsset:
+                                obj = CompactLayout.Read(objectReader);
+                                break;
+#endif
                             case ClassIDType.SkinnedMeshRenderer when parseByTypeTree:
                                 obj = new SkinnedMeshRenderer(objectReader, jsonOptions);
                                 break;

@@ -86,6 +86,11 @@ namespace AssetStudioGUI
         private int[] indiceData;
         private int wireFrameMode;
         private int shadeMode;
+#if NET10_0_OR_GREATER
+        private const int ShadingModes = 3;
+#else
+        private const int ShadingModes = 2;
+#endif
         private int normalMode;
         #endregion
 
@@ -178,6 +183,9 @@ namespace AssetStudioGUI
             Progress.Default = new Progress<int>(SetProgressBarValue);
             Progress.SetInstance(index: 1, new Progress<int>(SetProgressBarStringValue));
             Studio.StatusStripUpdate = StatusStripUpdate;
+#if NET10_0_OR_GREATER
+            AddDesktopCommands();
+#endif
 
             unityVersionStatusLabel.Visible = false;
         }
@@ -207,6 +215,18 @@ namespace AssetStudioGUI
             if (pathArray == null)
                 return;
 
+            await LoadPaths(pathArray);
+        }
+
+        private async Task LoadPaths(string[] pathArray)
+        {
+#if NET10_0_OR_GREATER
+            if (pathArray.Length > 0 && pathArray.All(p => File.Exists(p) && Path.GetExtension(p).Equals(".hpf", StringComparison.OrdinalIgnoreCase)))
+            {
+                await ExtractHpf(pathArray);
+                return;
+            }
+#endif
             var pathList = pathArray.ToList();
             assetsManager.LoadOptionFiles(pathList);
             if (pathList.Count == 0)
@@ -407,7 +427,7 @@ namespace AssetStudioGUI
                             break;
                         case Keys.S:
                             //Toggle Shade
-                            shadeMode = (shadeMode + 1) % 2;
+                            shadeMode = (shadeMode + 1) % ShadingModes;
                             glControl1.Invalidate();
                             break;
                         case Keys.N:
@@ -906,6 +926,9 @@ namespace AssetStudioGUI
 
         private void PreviewAsset(AssetItem assetItem)
         {
+#if NET10_0_OR_GREATER
+            ClearPreviewMaterials();
+#endif
             lastPreviewItem = assetItem;
             if (assetItem == null)
                 return;
@@ -949,6 +972,14 @@ namespace AssetStudioGUI
                     case ClassIDType.Font:
                         PreviewFont(assetItem.Asset as Font);
                         break;
+#if NET10_0_OR_GREATER
+                    case ClassIDType.GameObject when assetItem.Asset is GameObject go:
+                        PreviewModel(new ModelConverter(go, ImageFormat.Png, new List<AnimationClip>()));
+                        break;
+                    case ClassIDType.Animator when assetItem.Asset is Animator animator:
+                        PreviewModel(new ModelConverter(animator, ImageFormat.Png, new List<AnimationClip>()));
+                        break;
+#endif
                     case ClassIDType.Mesh:
                         PreviewMesh(assetItem.Asset as Mesh);
                         break;
@@ -1190,7 +1221,11 @@ namespace AssetStudioGUI
 
         private void PreviewTextAsset(TextAsset m_TextAsset)
         {
+#if NET10_0_OR_GREATER
+            var text = LuaBytecode.Decompile(m_TextAsset.m_Script) ?? Encoding.UTF8.GetString(m_TextAsset.m_Script);
+#else
             var text = Encoding.UTF8.GetString(m_TextAsset.m_Script);
+#endif
             text = text.Replace("\n", "\r\n").Replace("\0", "");
             PreviewText(text);
         }
@@ -1597,6 +1632,9 @@ namespace AssetStudioGUI
 
         private void ResetForm()
         {
+#if NET10_0_OR_GREATER
+            ClearPreviewMaterials();
+#endif
             if (Studio.assetsManager.AssetsFileList.Count > 0)
                 Logger.Info("Resetting program...");
 
@@ -2048,6 +2086,24 @@ namespace AssetStudioGUI
             if (listSearch.Text != " Filter ")
             {
                 var mode = (ListSearchFilterMode)listSearchFilterMode.SelectedIndex;
+#if NET10_0_OR_GREATER
+                if (mode == ListSearchFilterMode.Include && Regex.IsMatch(listSearch.Text, @"^(query:|-?(text|regex):)", RegexOptions.IgnoreCase))
+                {
+                    try
+                    {
+                        visibleAssets = visibleAssets.FindAll(AssetSearch.Compile(listSearch.Text));
+                        listSearch.BackColor = SystemColors.Window;
+                        StatusStripUpdate("");
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or RegexMatchTimeoutException)
+                    {
+                        visibleAssets = new List<AssetItem>();
+                        listSearch.BackColor = System.Drawing.Color.LightCoral;
+                        StatusStripUpdate(ex.Message);
+                    }
+                }
+                else
+#endif
                 switch (mode)
                 {
                     case ListSearchFilterMode.Include:
@@ -2058,10 +2114,10 @@ namespace AssetStudioGUI
                         listSearch.ForeColor = SystemColors.WindowText;
                         break;
                     case ListSearchFilterMode.Exclude:
-                        visibleAssets = visibleAssets.FindAll(x =>
-                            x.Text.IndexOf(listSearch.Text, StringComparison.OrdinalIgnoreCase) <= 0
-                            && x.SubItems[1].Text.IndexOf(listSearch.Text, StringComparison.OrdinalIgnoreCase) <= 0
-                            && x.SubItems[3].Text.IndexOf(listSearch.Text, StringComparison.OrdinalIgnoreCase) <= 0);
+                        visibleAssets = visibleAssets.FindAll(x => string.IsNullOrEmpty(listSearch.Text) ||
+                            x.Text.IndexOf(listSearch.Text, StringComparison.OrdinalIgnoreCase) < 0
+                            && x.SubItems[1].Text.IndexOf(listSearch.Text, StringComparison.OrdinalIgnoreCase) < 0
+                            && x.SubItems[3].Text.IndexOf(listSearch.Text, StringComparison.OrdinalIgnoreCase) < 0);
                         listSearch.ForeColor = SystemColors.WindowText;
                         break;
                     case ListSearchFilterMode.RegexName:
@@ -2072,8 +2128,8 @@ namespace AssetStudioGUI
                         try
                         {
                             visibleAssets = mode == ListSearchFilterMode.RegexName 
-                                ? visibleAssets.FindAll(x => Regex.IsMatch(x.Text, pattern, regexOptions))
-                                : visibleAssets.FindAll(x => Regex.IsMatch(x.SubItems[1].Text, pattern, regexOptions));
+                                ? visibleAssets.FindAll(x => Regex.IsMatch(x.Text, pattern, regexOptions, TimeSpan.FromMilliseconds(250)))
+                                : visibleAssets.FindAll(x => Regex.IsMatch(x.SubItems[1].Text, pattern, regexOptions, TimeSpan.FromMilliseconds(250)));
 
                             listSearch.BackColor = SystemInformation.HighContrast ? listSearch.BackColor : System.Drawing.Color.PaleGreen;
                             listSearch.ForeColor = isDarkMode ? System.Drawing.Color.Black : listSearch.ForeColor;
@@ -2351,6 +2407,9 @@ namespace AssetStudioGUI
 
         private void AssetStudioGUIForm_FormClosing(object sender, FormClosingEventArgs e)
         {
+#if NET10_0_OR_GREATER
+            ClearPreviewMaterials();
+#endif
             Logger.Verbose("Closing AssetStudio");
         }
 
@@ -3092,17 +3151,29 @@ namespace AssetStudioGUI
             pgmID = GL.CreateProgram();
             LoadShader("vs", ShaderType.VertexShader, pgmID, out int vsID);
             LoadShader("fs", ShaderType.FragmentShader, pgmID, out int fsID);
+#if NET10_0_OR_GREATER
+            LinkPreviewProgram(pgmID);
+#else
             GL.LinkProgram(pgmID);
+#endif
 
             pgmColorID = GL.CreateProgram();
             LoadShader("vs", ShaderType.VertexShader, pgmColorID, out vsID);
             LoadShader("fsColor", ShaderType.FragmentShader, pgmColorID, out fsID);
+#if NET10_0_OR_GREATER
+            LinkPreviewProgram(pgmColorID);
+#else
             GL.LinkProgram(pgmColorID);
+#endif
 
             pgmBlackID = GL.CreateProgram();
             LoadShader("vs", ShaderType.VertexShader, pgmBlackID, out vsID);
             LoadShader("fsBlack", ShaderType.FragmentShader, pgmBlackID, out fsID);
+#if NET10_0_OR_GREATER
+            LinkPreviewProgram(pgmBlackID);
+#else
             GL.LinkProgram(pgmBlackID);
+#endif
 
             attributeVertexPosition = GL.GetAttribLocation(pgmID, "vertexPosition");
             attributeNormalDirection = GL.GetAttribLocation(pgmID, "normalDirection");
@@ -3116,6 +3187,10 @@ namespace AssetStudioGUI
         {
             address = GL.CreateShader(type);
             var str = (string)Properties.Resources.ResourceManager.GetObject(filename);
+#if NET10_0_OR_GREATER
+            if (filename == "vs") str = vsPreviewShader;
+            if (filename == "fs") str = fsPreviewShader;
+#endif
             GL.ShaderSource(address, str);
             GL.CompileShader(address);
             GL.AttachShader(program, address);
@@ -3162,6 +3237,29 @@ namespace AssetStudioGUI
                 BufferUsageHint.StaticDraw);
         }
 
+#if NET10_0_OR_GREATER
+        private void CreateVAO()
+        {
+            glControl1.MakeCurrent();
+            GL.DeleteVertexArray(vao);
+            GL.GenVertexArrays(1, out vao);
+            GL.BindVertexArray(vao);
+            CreateVBO(out var positions, vertexData, attributeVertexPosition);
+            CreateVBO(out var normals, normalMode == 1 || normalData == null ? normal2Data : normalData, attributeNormalDirection);
+            CreateVBO(out var colors, colorData, attributeVertexColor);
+            int uv = 0;
+            if (previewUV != null) CreateVBO(out uv, previewUV, 3);
+            CreateEBO(out var elements, indiceData);
+            GL.BindBuffer(BufferTarget.ArrayBuffer, 0);
+            GL.BindVertexArray(0);
+            // Buffer storage lives until the VAO no longer references it.
+            GL.DeleteBuffer(positions);
+            GL.DeleteBuffer(normals);
+            GL.DeleteBuffer(colors);
+            GL.DeleteBuffer(uv);
+            GL.DeleteBuffer(elements);
+        }
+#else
         private void CreateVAO()
         {
             GL.DeleteVertexArray(vao);
@@ -3185,6 +3283,7 @@ namespace AssetStudioGUI
             GL.BindBuffer(BufferTarget.ArrayBuffer, 0);
             GL.BindVertexArray(0);
         }
+#endif
 
         private void ChangeGLSize(Size size)
         {
@@ -3217,6 +3316,9 @@ namespace AssetStudioGUI
             GL.BindVertexArray(vao);
             if (wireFrameMode == 0 || wireFrameMode == 2)
             {
+#if NET10_0_OR_GREATER
+                DrawPreviewSurface();
+#else
                 GL.UseProgram(shadeMode == 0 ? pgmID : pgmColorID);
                 GL.UniformMatrix4(uniformModelMatrix, false, ref modelMatrixData);
                 GL.UniformMatrix4(uniformViewMatrix, false, ref viewMatrixData);
@@ -3227,16 +3329,21 @@ namespace AssetStudioGUI
                 GL.PolygonMode(TriangleFace.FrontAndBack, PolygonMode.Fill);
 #endif
                 GL.DrawElements(BeginMode.Triangles, indiceData.Length, DrawElementsType.UnsignedInt, 0);
+#endif
             }
             //Wireframe
             if (wireFrameMode == 1 || wireFrameMode == 2)
             {
                 GL.Enable(EnableCap.PolygonOffsetLine);
                 GL.PolygonOffset(-1, -1);
+#if NET10_0_OR_GREATER
+                UsePreviewProgram(pgmBlackID);
+#else
                 GL.UseProgram(pgmBlackID);
                 GL.UniformMatrix4(uniformModelMatrix, false, ref modelMatrixData);
                 GL.UniformMatrix4(uniformViewMatrix, false, ref viewMatrixData);
                 GL.UniformMatrix4(uniformProjMatrix, false, ref projMatrixData);
+#endif
 #if NETFRAMEWORK
                 GL.PolygonMode(MaterialFace.FrontAndBack, PolygonMode.Line);
 #else

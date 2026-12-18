@@ -5,7 +5,7 @@ using System.Text;
 
 namespace AssetStudio
 {
-    public class ModelConverter : IImported
+    public partial class ModelConverter : IImported
     {
         public ImportedFrame RootFrame { get; protected set; }
         public List<ImportedMesh> MeshList { get; protected set; } = new List<ImportedMesh>();
@@ -234,6 +234,9 @@ namespace AssetStudio
         private static void SetFrame(ImportedFrame frame, Vector3 t, Quaternion q, Vector3 s)
         {
             frame.LocalPosition = new Vector3(-t.X, t.Y, t.Z);
+#if NET10_0_OR_GREATER
+            frame.SourceRotation = new Quaternion(q.X, -q.Y, -q.Z, q.W);
+#endif
             frame.LocalRotation = Fbx.QuaternionToEuler(new Quaternion(q.X, -q.Y, -q.Z, q.W));
             frame.LocalScale = s;
         }
@@ -560,11 +563,17 @@ namespace AssetStudio
                 if (frame != null)
                 {
                     frame.LocalPosition = RootFrame.LocalPosition;
+#if NET10_0_OR_GREATER
+                    frame.SourceRotation = RootFrame.SourceRotation;
+#endif
                     frame.LocalRotation = RootFrame.LocalRotation;
                     while (frame.Parent != null)
                     {
                         frame = frame.Parent;
                         frame.LocalPosition = RootFrame.LocalPosition;
+#if NET10_0_OR_GREATER
+                        frame.SourceRotation = RootFrame.SourceRotation;
+#endif
                         frame.LocalRotation = RootFrame.LocalRotation;
                     }
                 }
@@ -715,7 +724,7 @@ namespace AssetStudio
                         continue;
                     }
 
-                    var texture = new ImportedMaterialTexture();
+                    var texture = new ImportedMaterialTexture { PropertyName = texEnv.Key };
                     iMat.Textures.Add(texture);
 
                     int dest = -1;
@@ -789,6 +798,9 @@ namespace AssetStudio
 
         private void ConvertAnimations()
         {
+#if NET10_0_OR_GREATER
+            if (RepairBindPoses) FixSkinBindPoses();
+#endif
             var totalCount = animationClipUniqArray.Length;
             if (totalCount > 0)
                 Logger.Info($"Trying to convert {totalCount} animation(s)...");

@@ -15,6 +15,9 @@ namespace AssetStudioGUI
         public GameOptionsForm(GameSpecificOptions gameOptions)
         {
             InitializeComponent();
+#if NET10_0_OR_GREATER
+            AssetStudioGUIForm.TranslateOptions(this);
+#endif
             _gameOptions = gameOptions;
             if (gameOptions.CustomUnityVersion != null)
             {

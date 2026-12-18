@@ -1,10 +1,19 @@
-﻿## AssetStudioModCLI
-CLI version of AssetStudioMod.
+﻿## TAssetStudioCLI
+
+The .NET 10 build adds these options to the upstream commands below:
+
+- `--game Normal|CODM|DBLegends|ExAstris|ShiningNikki` selects an object layout before loading. See the project README for the limits of each layout.
+- `--structured json` or `--structured xml` in export mode writes one directory per object and a manifest. Check each row's Status.
+- `--query "type=Texture2D;width=2048;-name=icon"` filters the parsed asset list; `text:` and `regex:` prefixes are supported too.
+- `--type-trees catalog.json` loads a saved type catalog before parsing.
+- `--save-dependency-map dependencies.json` creates a relative file index. Save this under a common parent of all sources. `--dependency-map dependencies.json` uses it for subsequent loads.
+- `-m obj` exports static scene roots with world coordinates, material files and numbered textures. Use FBX for animations.
+
 - Supported asset types for export: `Texture2D`, `Texture2DArray`, `Sprite`, `TextAsset`, `MonoBehaviour`, `Font`, `Shader`, `MovieTexture`, `AudioClip`, `VideoClip`, `Mesh`, `Animator`.
 
 ### Usage
 ```
-AssetStudioModCLI <input path to asset file(s)/folder> [-m, --mode <value>]
+TAssetStudioCLI <input path to asset file(s)/folder> [-m, --mode <value>]
                       [-t, --asset-type <value(s)>] [-g, --group-option <value>]
                       [-f, --filename-format <value>] [-o, --output <path>]
                       [-r, --overwrite-existing] [-h, --help]

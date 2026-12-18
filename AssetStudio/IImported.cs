@@ -17,6 +17,9 @@ namespace AssetStudio
     public class ImportedFrame
     {
         public string Name { get; set; }
+#if NET10_0_OR_GREATER
+        public Quaternion SourceRotation = new Quaternion(0, 0, 0, 1);
+#endif
         public Vector3 LocalRotation { get; set; }
         public Vector3 LocalPosition { get; set; }
         public Vector3 LocalScale { get; set; }
@@ -208,6 +211,7 @@ namespace AssetStudio
     public class ImportedMaterialTexture
     {
         public string Name { get; set; }
+        public string PropertyName { get; set; }
         public int Dest { get; set; }
         public Vector2 Offset { get; set; }
         public Vector2 Scale { get; set; }

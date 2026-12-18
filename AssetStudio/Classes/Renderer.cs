@@ -18,6 +18,9 @@ namespace AssetStudio
 
     public abstract class Renderer : Component
     {
+        public bool m_Enabled = true;
+        public ushort m_LightmapIndex = ushort.MaxValue;
+        public Vector4 m_LightmapTilingOffset;
         public List<PPtr<Material>> m_Materials;
         public StaticBatchInfo m_StaticBatchInfo;
         public uint[] m_SubsetIndices;
@@ -30,14 +33,14 @@ namespace AssetStudio
             {
                 if (version >= (1, 5))
                 {
-                    var m_Enabled = reader.ReadBoolean();
+                    m_Enabled = reader.ReadBoolean();
                     if (version >= (2, 0))
                     {
                         var m_CastShadows = reader.ReadBoolean();
                         var m_ReceiveShadows = reader.ReadBoolean();
                         if (version >= (2, 1))
                         {
-                            var m_LightmapIndex = reader.ReadByte();
+                            m_LightmapIndex = reader.ReadByte();
                         }
                     }
                 }
@@ -46,9 +49,14 @@ namespace AssetStudio
             {
                 if (version >= (5, 4)) //5.4 and up
                 {
-                    var m_Enabled = reader.ReadBoolean();
+                    m_Enabled = reader.ReadBoolean();
                     var m_CastShadows = reader.ReadByte();
                     var m_ReceiveShadows = reader.ReadByte();
+                    if (reader.assetsFile.assetsManager.Options.Profile == GameProfile.CODM)
+                    {
+                        reader.ReadByte(); // m_ReceiveNoSSShadows
+                        reader.ReadByte(); // m_DynamicShadows
+                    }
                     if (version >= (2017, 2)) //2017.2 and up
                     {
                         var m_DynamicOccludee = reader.ReadByte();
@@ -108,7 +116,7 @@ namespace AssetStudio
                 }
                 else
                 {
-                    var m_Enabled = reader.ReadBoolean();
+                    m_Enabled = reader.ReadBoolean();
                     reader.AlignStream();
                     var m_CastShadows = reader.ReadByte();
                     var m_ReceiveShadows = reader.ReadBoolean();
@@ -125,16 +133,16 @@ namespace AssetStudio
                     var m_RendererPriority = reader.ReadInt32();
                 }
 
-                var m_LightmapIndex = reader.ReadUInt16();
+                m_LightmapIndex = reader.ReadUInt16();
                 var m_LightmapIndexDynamic = reader.ReadUInt16();
             }
 
             if (version >= 3) //3.0 and up
             {
-                var m_LightmapTilingOffset = reader.ReadVector4();
+                m_LightmapTilingOffset = reader.ReadVector4();
             }
 
-            if (version >= 5) //5.0 and up
+            if (version >= 5 && reader.assetsFile.assetsManager.Options.Profile != GameProfile.CODM)
             {
                 var m_LightmapTilingOffsetDynamic = reader.ReadVector4();
             }
@@ -151,7 +159,7 @@ namespace AssetStudio
             if (version < 3) //3.0 down
             {
                 //var unk = reader.ReadVector3(); //unity-iphone 1.7
-                var m_LightmapTilingOffset = reader.ReadVector4();
+                m_LightmapTilingOffset = reader.ReadVector4();
                 if (m_LightmapTilingOffset.W > 0) //if unity-iphone 1.7
                     m_LightmapTilingOffset = reader.ReadVector3();
             }
@@ -209,7 +217,7 @@ namespace AssetStudio
                 reader.AlignStream();
             }
 
-            if (version >= (6000, 3)) //6000.3 and up
+            if (version >= (6000, 3) || version >= 6000 && reader.assetsFile.assetsManager.Options.Profile == GameProfile.DBLegends)
             {
                 var m_MaskInteraction = reader.ReadInt32();
             }

@@ -7,6 +7,7 @@ namespace AssetStudio
 {
     public class ObjectInfo
     {
+        internal long locationField;
         public long byteStart;
         public uint byteSize;
         public int typeID;

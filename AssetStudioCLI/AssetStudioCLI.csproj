@@ -3,8 +3,8 @@
     <PropertyGroup>
         <OutputType>Exe</OutputType>
         <TargetFrameworks>net472;net9.0;net10.0</TargetFrameworks>
-        <AssemblyTitle>AssetStudioMod by aelurum</AssemblyTitle>
-        <AssemblyName>AssetStudioModCLI</AssemblyName>
+        <AssemblyTitle>TAssetStudio</AssemblyTitle>
+        <AssemblyName>TAssetStudioCLI</AssemblyName>
         <Version>0.20.0.0</Version>
         <Copyright>Copyright © Perfare; Copyright © aelurum 2023-2026</Copyright>
         <PlatformTarget>AnyCPU</PlatformTarget>
@@ -12,6 +12,9 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\AssetStudioCore\AssetStudioCore.csproj" Condition="'$(TargetFramework)' == 'net10.0'" />
+        <Compile Include="..\AssetStudioGUI\StructuredExport.cs" Link="StructuredExport.cs" />
+        <Compile Include="..\AssetStudioGUI\Components\AssetSearch.cs" Link="Components\AssetSearch.cs" />
         <ProjectReference Include="..\AssetStudioUtility\AssetStudioUtility.csproj" />
         <ProjectReference Include="..\AssetStudio\AssetStudio.csproj" />
     </ItemGroup>

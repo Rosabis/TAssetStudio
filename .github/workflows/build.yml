@@ -1,57 +1,85 @@
-name: AssetStudioBuild
-
+name: TAssetStudio Windows
 on:
   push:
-    branches: [ master ]
+    branches: [main, master]
   pull_request:
-    branches: [ master ]
-
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    runs-on: windows-latest
-
+    runs-on: windows-2022
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v2
-      - uses: microsoft/setup-msbuild@v1.1
-      
-      - name: Download FBX SDK
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: microsoft/setup-msbuild@v2
+      - name: Install Autodesk FBX SDK 2020.2.1
+        shell: pwsh
         run: |
-          md fbx
-          cd fbx
-          Invoke-WebRequest "https://damassets.autodesk.net/content/dam/autodesk/www/adn/fbx/2020-2-1/fbx202021_fbxsdk_vs2019_win.exe" -OutFile "fbxsdk.exe"
-          Start-Process -FilePath "fbxsdk.exe" /S -Wait
-          Invoke-WebRequest "https://damassets.autodesk.net/content/dam/autodesk/www/adn/fbx/2020-2-1/fbx202021_fbxsdk_vs2019_pdbs.exe" -OutFile "fbxpdb.exe"
-          Start-Process -FilePath "fbxpdb.exe" /S -Wait
-          cd ..
-
-      - name: Nuget Restore
-        run: nuget restore
-      
-      - name: Build .Net472
-        run: msbuild /p:Configuration=Release /p:TargetFramework=net472 /verbosity:minimal
-
-      - name: Build .Net5
-        run: msbuild /t:AssetStudioGUI:publish /p:Configuration=Release /p:TargetFramework=net5.0-windows /p:SelfContained=false /verbosity:minimal
-
-      - name: Build .Net6
-        run: msbuild /t:AssetStudioGUI:publish /p:Configuration=Release /p:TargetFramework=net6.0-windows /p:SelfContained=false /verbosity:minimal
-
-      - name: Upload .Net472 Artifact
-        uses: actions/upload-artifact@v2
+          $installer = Join-Path $env:RUNNER_TEMP fbxsdk.exe
+          Invoke-WebRequest 'https://damassets.autodesk.net/content/dam/autodesk/www/adn/fbx/2020-2-1/fbx202021_fbxsdk_vs2019_win.exe' -OutFile $installer
+          $signature = Get-AuthenticodeSignature $installer
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Autodesk') { throw 'Invalid Autodesk installer signature' }
+          $process = Start-Process $installer -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0 -or !(Test-Path 'C:\Program Files\Autodesk\FBX\FBX SDK\2020.2.1\include\fbxsdk.h')) { throw 'FBX SDK install failed' }
+      - name: Compile x64 native libraries
+        run: |
+          foreach ($project in 'AssetStudioFBXNative','Texture2DDecoderNative') {
+            msbuild "$project/$project.vcxproj" /m /p:Platform=x64 /p:Configuration=Release /p:PlatformToolset=v143
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Publish and check desktop and command line apps
+        run: |
+          foreach ($app in 'GUI','CLI') {
+            $framework = if ($app -eq 'GUI') { 'net10.0-windows' } else { 'net10.0' }
+            $out = "dist/$app"
+            dotnet publish "AssetStudio$app/AssetStudio$app.csproj" -f $framework -r win-x64 -c Release --no-self-contained "-p:SolutionDir=$env:GITHUB_WORKSPACE/" -o $out
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            foreach ($file in "TAssetStudio$app.exe",'AssetStudio.dll','AssetStudioFBXNative.dll','Texture2DDecoderNative.dll','fmod.dll','ooz.dll') {
+              if (!(Test-Path "$out/$file")) { throw "Missing $out/$file" }
+            }
+            @{repository=$env:GITHUB_REPOSITORY;run=[long]$env:GITHUB_RUN_NUMBER;branch=$env:GITHUB_REF_NAME} | ConvertTo-Json | Set-Content "$out/build-info.json"
+          }
+          foreach ($file in 'HpfSys.dll','Resources/assetstudio_bridge.zip') {
+            if (!(Test-Path "dist/GUI/$file")) { throw "Missing GUI/$file" }
+          }
+          & ./dist/CLI/TAssetStudioCLI.exe --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run generated file, model and search tests
+        run: |
+          $env:TAS_FIXTURE = Join-Path $env:RUNNER_TEMP fixture.assets
+          dotnet run --project .github/Smoke.csproj -c Release -r win-x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python .github/check_cli.py dist/CLI/TAssetStudioCLI.exe $env:TAS_FIXTURE
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python .github/test_blender_bridge.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
         with:
-          name: AssetStudio.net472
-          path: AssetStudioGUI/bin/Release/net472
-
-      - name: Upload .Net5 Artifact
-        uses: actions/upload-artifact@v2
+          name: TAssetStudio-win-x64-net10
+          path: |
+            dist/GUI/
+            dist/CLI/
+          if-no-files-found: error
+      - name: Build and verify native access library
+        run: |
+          dotnet publish AssetStudioFFI/AssetStudioFFI.csproj -c Release -r win-x64 -o dist/Native
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python .github/check_native.py dist/Native/TAssetStudioNative.dll (Join-Path $env:RUNNER_TEMP fixture.assets)
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo check --manifest-path AssetStudioFFI/rust/Cargo.toml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item AssetStudioFFI/tassetstudio.h dist/Native
+          New-Item dist/Native/rust -ItemType Directory -Force
+          Copy-Item AssetStudioFFI/rust/src dist/Native/rust/src -Recurse
+          Copy-Item AssetStudioFFI/rust/Cargo.toml dist/Native/rust
+      - uses: actions/upload-artifact@v4
         with:
-          name: AssetStudio.net5
-          path: AssetStudioGUI/bin/Release/net5.0-windows/publish
-
-      - name: Upload .Net6 Artifact
-        uses: actions/upload-artifact@v2
-        with:
-          name: AssetStudio.net6
-          path: AssetStudioGUI/bin/Release/net6.0-windows/publish
+          name: TAssetStudio-native-win-x64
+          path: dist/Native/
+          if-no-files-found: error
